@@ -13,18 +13,12 @@ export interface ModelSpec {
   license: string;
 }
 
-export interface RoutingSignal {
-  name: string;
-  weight: number;
-  reason: string;
-}
-
-export interface RoutingDecision {
-  tier: ModelTier;
-  modelId: string;
-  fallbackChain: string[];
-  signals: RoutingSignal[];
-}
+export {
+  classifyTask,
+  type RoutingDecision,
+  type RoutingInput,
+  type RoutingSignal,
+} from "./router.js";
 
 export const CORE_VERSION = "0.1.0";
 export const RAM_OVERHEAD_MULTIPLIER = 1.3;

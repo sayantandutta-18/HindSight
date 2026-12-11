@@ -1,0 +1,128 @@
+[
+  {
+    "name": "simple_typo_readme",
+    "task": "Fix typo in README.md",
+    "files": ["README.md"],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": true,
+    "expected_tier": "local"
+  },
+  {
+    "name": "docstring_single_file",
+    "task": "Add docstring to helper function",
+    "files": ["utils.py"],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": true,
+    "expected_tier": "local"
+  },
+  {
+    "name": "format_no_files",
+    "task": "Format and lint code",
+    "files": [],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": true,
+    "expected_tier": "local"
+  },
+  {
+    "name": "summarize_no_tools",
+    "task": "Summarize module behavior",
+    "files": ["app.py"],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": false,
+    "expected_tier": "local"
+  },
+  {
+    "name": "single_file_bug_fix",
+    "task": "Fix bug in parser edge case",
+    "files": ["parser.py"],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": true,
+    "expected_tier": "mid"
+  },
+  {
+    "name": "two_file_update",
+    "task": "Update CLI flag handling",
+    "files": ["cli.py", "config.py"],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": true,
+    "expected_tier": "mid"
+  },
+  {
+    "name": "core_path_glob_match",
+    "task": "Update routing weights",
+    "files": ["src/core/router.ts"],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": true,
+    "expected_tier": "mid"
+  },
+  {
+    "name": "rust_extension_match",
+    "task": "Fix memory alignment in buffer",
+    "files": ["src/lib.rs"],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": true,
+    "expected_tier": "mid"
+  },
+  {
+    "name": "multi_file_config_change",
+    "task": "Update three config files",
+    "files": ["a.toml", "b.toml", "c.toml"],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": true,
+    "expected_tier": "mid"
+  },
+  {
+    "name": "multi_file_endpoint_feature",
+    "task": "Add new API endpoint across three files",
+    "files": ["routes.py", "schemas.py", "tests/test_routes.py"],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": true,
+    "expected_tier": "frontier"
+  },
+  {
+    "name": "architecture_refactor",
+    "task": "Refactor authentication architecture",
+    "files": ["auth.py"],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": true,
+    "expected_tier": "frontier"
+  },
+  {
+    "name": "concurrency_race_condition",
+    "task": "Fix race condition in concurrency worker",
+    "files": ["worker.py", "queue.py"],
+    "attempt": 1,
+    "previous_failed": false,
+    "requires_tools": true,
+    "expected_tier": "frontier"
+  },
+  {
+    "name": "local_failure_escalates_to_mid",
+    "task": "Fix typo in README.md",
+    "files": ["README.md"],
+    "attempt": 2,
+    "previous_failed": true,
+    "requires_tools": true,
+    "expected_tier": "mid"
+  },
+  {
+    "name": "mid_failure_escalates_to_frontier",
+    "task": "Fix bug in parser edge case",
+    "files": ["parser.py"],
+    "attempt": 2,
+    "previous_failed": true,
+    "requires_tools": true,
+    "expected_tier": "frontier"
+  }
+]

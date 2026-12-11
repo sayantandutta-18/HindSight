@@ -13,6 +13,7 @@ import httpx
 import psutil
 import typer
 from rich.console import Console
+from rich.panel import Panel
 from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TransferSpeedColumn
 from rich.table import Table
 
@@ -25,6 +26,7 @@ from hintloop.catalog import (
 )
 from hintloop.config import HintLoopConfig, ModelSpec, load_config
 from hintloop.providers import OpenAICompatibleProvider, ProviderError
+from hintloop.router import RoutingInput, classify_task, select_model_for_tier
 
 app = typer.Typer(
     name="hintloop",
@@ -357,3 +359,77 @@ def ask(
         raise typer.Exit(code=1) from exc
 
     console.print(reply.content)
+
+
+def _collect_ready_model_ids(
+    models: list[ModelSpec],
+    installed_ollama: set[str],
+) -> set[str]:
+    ready_ids: set[str] = set()
+    for model in models:
+        is_ready, _ = _model_ready_status(model, installed_ollama)
+        if is_ready:
+            ready_ids.add(model.id)
+    return ready_ids
+
+
+@app.command()
+def route(
+    task: str = typer.Option(..., "--task", "-t", help="Task prompt to classify."),
+    files: str = typer.Option(
+        "",
+        "--files",
+        "-f",
+        help="Comma-separated list of target file paths.",
+    ),
+    attempt: int = typer.Option(1, "--attempt", help="Current attempt number."),
+    failed: bool = typer.Option(
+        False,
+        "--failed",
+        help="Whether the previous attempt failed verification.",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Output raw JSON."),
+) -> None:
+    """Dry-run the deterministic task router and explain tier signals."""
+    file_list = [item.strip() for item in files.split(",") if item.strip()]
+    routing_input = RoutingInput(
+        task=task,
+        files=file_list,
+        attempt=attempt,
+        previous_failed=failed,
+    )
+    decision = classify_task(routing_input)
+
+    config = load_config()
+    models = load_catalog(config=config)
+    avail_ram_gb = get_available_ram_gb()
+    installed_ollama = _fetch_ollama_installed_models(config.ollama_base_url)
+    ready_ids = _collect_ready_model_ids(models, installed_ollama)
+    selected_model = select_model_for_tier(
+        tier=decision.tier,
+        catalog=models,
+        available_ram_gb=avail_ram_gb,
+        ready_model_ids=ready_ids,
+        requires_tools=routing_input.requires_tools,
+    )
+
+    if as_json:
+        payload = {
+            **decision.model_dump(),
+            "selected_model": selected_model.id if selected_model else None,
+        }
+        typer.echo(json.dumps(payload, indent=2))
+        return
+
+    lines = [
+        f"[bold]Tier:[/bold] {decision.tier} (score={decision.score})",
+        f"[bold]Selected Model:[/bold] {selected_model.id if selected_model else 'None ready'}",
+        f"[bold]Reason:[/bold] {decision.reason}",
+        "",
+        "[bold]Signals:[/bold]",
+    ]
+    for sig in decision.signals:
+        sign = "+" if sig.weight >= 0 else ""
+        lines.append(f"  • {sig.name} ({sign}{sig.weight}): {sig.detail}")
+
+    console.print(Panel("\n".join(lines), title="HintLoop Task Router"))

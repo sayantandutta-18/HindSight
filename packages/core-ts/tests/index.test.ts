@@ -20,20 +20,20 @@ describe("@hintloop/core", () => {
   it("supports shared routing types", () => {
     const tier: ModelTier = "local";
     const signal: RoutingSignal = {
-      name: "keyword",
-      weight: 1.0,
-      reason: "Simple docstring update",
+      name: "keyword_local",
+      weight: -1,
+      detail: "Matched local keyword 'docstring'",
     };
     const decision: RoutingDecision = {
       tier,
-      modelId: "qwen2.5-coder:7b",
-      fallbackChain: ["gemini-2.5-flash"],
+      score: -1,
       signals: [signal],
+      reason: "Selected 'local' tier (score=-1): keyword_local(-1)",
     };
 
     expect(decision.tier).toBe("local");
     expect(decision.signals).toHaveLength(1);
-    expect(decision.fallbackChain).toEqual(["gemini-2.5-flash"]);
+    expect(decision.score).toBe(-1);
   });
 
   it("enforces the 1.3x RAM fit rule and ModelSpec types", () => {
