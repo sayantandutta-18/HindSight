@@ -1,4 +1,17 @@
 export type ModelTier = "local" | "mid" | "frontier";
+export type ModelProvider = "ollama" | "gemini" | "groq" | "openrouter";
+
+export interface ModelSpec {
+  id: string;
+  name: string;
+  tier: ModelTier;
+  provider: ModelProvider;
+  base_url: string;
+  api_key_env: string | null;
+  ram_gb: number | null;
+  supports_tools: boolean;
+  license: string;
+}
 
 export interface RoutingSignal {
   name: string;
@@ -14,7 +27,18 @@ export interface RoutingDecision {
 }
 
 export const CORE_VERSION = "0.1.0";
+export const RAM_OVERHEAD_MULTIPLIER = 1.3;
 
 export function getCoreVersion(): string {
   return CORE_VERSION;
+}
+
+export function checkRamFit(
+  availableRamGb: number,
+  modelRamGb: number | null
+): boolean {
+  if (modelRamGb === null) {
+    return true;
+  }
+  return availableRamGb >= modelRamGb * RAM_OVERHEAD_MULTIPLIER;
 }

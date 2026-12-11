@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import os
 import platform
 import shutil
 import subprocess
@@ -11,15 +13,30 @@ import httpx
 import psutil
 import typer
 from rich.console import Console
+from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TransferSpeedColumn
 from rich.table import Table
 
 from hintloop import __version__
+from hintloop.catalog import (
+    check_ram_fit,
+    get_available_ram_gb,
+    get_model_by_id,
+    load_catalog,
+)
+from hintloop.config import HintLoopConfig, ModelSpec, load_config
+from hintloop.providers import OpenAICompatibleProvider, ProviderError
 
 app = typer.Typer(
     name="hintloop",
     help="HintLoop: local-first AI coding harness.",
     no_args_is_help=True,
 )
+models_app = typer.Typer(
+    name="models",
+    help="Inspect and manage catalog models.",
+    no_args_is_help=True,
+)
+app.add_typer(models_app, name="models")
 console = Console()
 
 OLLAMA_TAGS_URL = "http://localhost:11434/api/tags"
@@ -150,3 +167,193 @@ def doctor() -> None:
         table.add_row(check.name, status, check.detail)
 
     console.print(table)
+
+
+def _ollama_root(base_url: str) -> str:
+    stripped = base_url.rstrip("/")
+    if stripped.endswith("/v1"):
+        return stripped[:-3]
+    return stripped
+
+
+def _fetch_ollama_installed_models(ollama_base_url: str) -> set[str]:
+    tags_url = f"{_ollama_root(ollama_base_url)}/api/tags"
+    try:
+        response = httpx.get(tags_url, timeout=2.0)
+        if response.status_code != 200:
+            return set()
+        payload = response.json()
+        return {
+            str(item["name"])
+            for item in payload.get("models", [])
+            if isinstance(item, dict) and item.get("name")
+        }
+    except (httpx.HTTPError, ValueError):
+        return set()
+
+
+def _model_ready_status(model: ModelSpec, installed_ollama: set[str]) -> tuple[bool, str]:
+    if model.provider == "ollama":
+        if model.id in installed_ollama:
+            return True, "[green]Ready[/green]"
+        return False, "[yellow]Not Pulled[/yellow]"
+
+    if model.api_key_env:
+        if os.environ.get(model.api_key_env, "").strip():
+            return True, "[green]Ready[/green]"
+        return False, f"[yellow]Missing {model.api_key_env}[/yellow]"
+
+    return True, "[green]Ready[/green]"
+
+
+def _select_default_model(
+    models: list[ModelSpec],
+    config: HintLoopConfig,
+    installed_ollama: set[str],
+    avail_ram_gb: float,
+) -> ModelSpec:
+    if config.default_model:
+        found = get_model_by_id(models, config.default_model)
+        if found is not None:
+            return found
+
+    for model in models:
+        ready, _ = _model_ready_status(model, installed_ollama)
+        if ready and check_ram_fit(avail_ram_gb, model.ram_gb):
+            return model
+
+    return models[0]
+
+
+@models_app.command("list")
+def models_list() -> None:
+    """List all catalog models with RAM fit, tool support, and readiness."""
+    config = load_config()
+    models = load_catalog(config=config)
+    avail_ram_gb = get_available_ram_gb()
+    installed_ollama = _fetch_ollama_installed_models(config.ollama_base_url)
+
+    table = Table(title=f"HintLoop Model Catalog ({avail_ram_gb:.1f} GB RAM free)")
+    table.add_column("ID", style="bold", no_wrap=True)
+    table.add_column("Tier", no_wrap=True)
+    table.add_column("Provider", no_wrap=True)
+    table.add_column("RAM Fit")
+    table.add_column("Tools", no_wrap=True)
+    table.add_column("Ready", no_wrap=True)
+
+    for model in models:
+        if model.ram_gb is None:
+            ram_fit = "[cyan]Cloud[/cyan]"
+        elif check_ram_fit(avail_ram_gb, model.ram_gb):
+            ram_fit = f"[green]Fits[/green] ({model.ram_gb:.1f} GB)"
+        else:
+            ram_fit = f"[red]Too Large[/red] ({model.ram_gb:.1f} GB)"
+
+        tools_label = "[green]Yes[/green]" if model.supports_tools else "[dim]No[/dim]"
+        _, ready_label = _model_ready_status(model, installed_ollama)
+        table.add_row(model.id, model.tier, model.provider, ram_fit, tools_label, ready_label)
+
+    console.print(table)
+
+
+@models_app.command("pull")
+def models_pull(
+    model_id: str = typer.Argument(..., help="Catalog model ID to pull or configure."),
+) -> None:
+    """Pull a local Ollama model or print setup instructions for a cloud model."""
+    config = load_config()
+    models = load_catalog(config=config)
+    model = get_model_by_id(models, model_id)
+    if model is None:
+        console.print(f"[red]Unknown model ID:[/red] {model_id}")
+        raise typer.Exit(code=1)
+
+    if model.provider != "ollama":
+        env_var = model.api_key_env or "API_KEY"
+        console.print(
+            f"[cyan]{model.id}[/cyan] is a hosted {model.provider} model ({model.base_url}).\n"
+            f"Set your free-tier API key in your shell before running:\n"
+            f'  PowerShell: [bold]$env:{env_var} = "your-api-key"[/bold]\n'
+            f'  bash/zsh:   [bold]export {env_var}="your-api-key"[/bold]'
+        )
+        return
+
+    pull_url = f"{_ollama_root(model.base_url)}/api/pull"
+    try:
+        with Progress(
+            TextColumn("[bold blue]{task.description}"),
+            BarColumn(),
+            DownloadColumn(),
+            TransferSpeedColumn(),
+            console=console,
+        ) as progress:
+            task_id = progress.add_task(f"Pulling {model.id}", total=None)
+            with httpx.stream(
+                "POST",
+                pull_url,
+                json={"name": model.id, "stream": True},
+                timeout=None,
+            ) as response:
+                if response.status_code >= 400:
+                    console.print(
+                        f"[red]Ollama pull failed with HTTP {response.status_code}.[/red]"
+                    )
+                    raise typer.Exit(code=1)
+
+                for line in response.iter_lines():
+                    if not line:
+                        continue
+                    event = json.loads(line)
+                    if event.get("error"):
+                        console.print(f"[red]Ollama error:[/red] {event['error']}")
+                        raise typer.Exit(code=1)
+                    status = str(event.get("status", "pulling"))
+                    total = event.get("total")
+                    completed = event.get("completed")
+                    if isinstance(total, int) and total > 0:
+                        progress.update(
+                            task_id,
+                            description=f"{model.id}: {status}",
+                            total=total,
+                            completed=int(completed or 0),
+                        )
+                    else:
+                        progress.update(task_id, description=f"{model.id}: {status}")
+    except httpx.HTTPError as exc:
+        console.print(f"[red]Failed to reach Ollama at {pull_url}:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    console.print(f"[green]Successfully pulled {model.id}.[/green]")
+
+
+@app.command()
+def ask(
+    question: str = typer.Argument(..., help="Prompt to send to the model."),
+    model: str | None = typer.Option(
+        None,
+        "--model",
+        "-m",
+        help="Optional catalog model ID to query.",
+    ),
+) -> None:
+    """Send a single prompt to the selected or default ready model."""
+    config = load_config()
+    models = load_catalog(config=config)
+
+    if model is not None:
+        selected = get_model_by_id(models, model)
+        if selected is None:
+            console.print(f"[red]Unknown model ID:[/red] {model}")
+            raise typer.Exit(code=1)
+    else:
+        installed = _fetch_ollama_installed_models(config.ollama_base_url)
+        selected = _select_default_model(models, config, installed, get_available_ram_gb())
+
+    client = OpenAICompatibleProvider(selected, timeout=config.timeout_seconds)
+    try:
+        reply = client.chat([{"role": "user", "content": question}])
+    except ProviderError as exc:
+        console.print(f"[red]Provider error:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    console.print(reply.content)

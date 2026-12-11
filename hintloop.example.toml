@@ -1,0 +1,21 @@
+# Copy this file to `hintloop.toml` in your working directory to customize HintLoop.
+# Never commit `hintloop.toml` or put actual API keys in this file.
+#
+# Set hosted free-tier API keys in your shell environment:
+#   PowerShell: $env:GEMINI_API_KEY = "your-key"
+#               $env:GROQ_API_KEY = "your-key"
+#               $env:OPENROUTER_API_KEY = "your-key"
+
+default_model = "qwen2.5-coder:3b"
+ollama_base_url = "http://localhost:11434/v1"
+timeout_seconds = 60.0
+
+# Optional: prioritize specific catalog model IDs first
+model_order = [
+  "qwen2.5-coder:3b",
+  "qwen2.5-coder:7b",
+  "gemini-2.5-flash",
+  "llama-3.3-70b-versatile",
+  "gemini-2.5-pro",
+  "qwen/qwen3-coder:free",
+]
