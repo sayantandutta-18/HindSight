@@ -12,6 +12,8 @@ import {
   type ModelSpec,
   type ModelTier,
   type RepoMapFileSummary,
+  type ReplayModelStats,
+  type ReplayReport,
   type RoutingDecision,
   type RoutingSignal,
   type VerificationReport,
@@ -144,5 +146,26 @@ describe("@hintloop/core", () => {
     expect(req.verify).toBe("auto");
     expect(pending.kind).toBe("diff");
     expect(evt.event_type).toBe("pending_approval");
+  });
+
+  it("supports ReplayModelStats and ReplayReport types", () => {
+    const stats: ReplayModelStats = {
+      model_id: "qwen2.5-coder:3b",
+      passed: 4,
+      tried: 5,
+      pass_rate: 0.8,
+      avg_time_s: 3.25,
+    };
+    const report: ReplayReport = {
+      timestamp: "20261212T000000Z",
+      verify_command: "pytest -q",
+      models: [stats],
+      skipped_commits: [{ commit: "abc1234", subject: "Docs", reason: "No tests" }],
+      small_sample_warning: null,
+      safety_notice: "Run only on trusted repos.",
+    };
+
+    expect(report.models[0].pass_rate).toBe(0.8);
+    expect(report.skipped_commits).toHaveLength(1);
   });
 });

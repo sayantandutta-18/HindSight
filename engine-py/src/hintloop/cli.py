@@ -34,6 +34,7 @@ from hintloop.catalog import (
 from hintloop.config import HintLoopConfig, ModelSpec, ModelTier, load_config
 from hintloop.memory import FailureMemory
 from hintloop.providers import OpenAICompatibleProvider, ProviderError
+from hintloop.replay import SAFETY_NOTICE, ReplayBenchmarker
 from hintloop.repomap import RepoMapper
 from hintloop.router import RoutingInput, classify_task, select_model_for_tier
 from hintloop.safety import CommandGate, classify_command_policy
@@ -772,3 +773,73 @@ def web(
         webbrowser.open(url)
 
     uvicorn.run(fastapi_app, host=bind_host, port=port, log_level="warning")
+
+
+@app.command()
+def replay(
+    verify: str = typer.Option(..., "--verify", help="Verification test command."),
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Target Git repository."),
+    limit: int = typer.Option(10, "--limit", help="Maximum candidate commits to replay."),
+    models: str | None = typer.Option(
+        None,
+        "--models",
+        help="Comma-separated catalog model IDs to benchmark.",
+    ),
+) -> None:
+    """Benchmark models against historical Git bug-fix commits."""
+    ws_root = Path(workspace).resolve()
+    if not ws_root.is_dir():
+        console.print(f"[red]Workspace directory not found:[/red] {ws_root}")
+        raise typer.Exit(code=1)
+
+    console.print(Panel(SAFETY_NOTICE, title="Safety Notice", border_style="yellow"))
+
+    config = load_config()
+    catalog = load_catalog(config=config)
+    if models:
+        model_ids = [m.strip() for m in models.split(",") if m.strip()]
+    else:
+        installed = _fetch_ollama_installed_models(config.ollama_base_url)
+        ready_ids = _collect_ready_model_ids(catalog, installed)
+        model_ids = [m.id for m in catalog if m.id in ready_ids]
+
+    if not model_ids:
+        console.print("[red]No ready models found. Pass --models or set API keys.[/red]")
+        raise typer.Exit(code=1)
+
+    def _factory(model_id: str) -> OpenAICompatibleProvider:
+        spec = get_model_by_id(catalog, model_id)
+        if spec is None:
+            raise typer.BadParameter(f"Unknown model ID: {model_id}")
+        return OpenAICompatibleProvider(spec, timeout=config.timeout_seconds)
+
+    benchmarker = ReplayBenchmarker(ws_root, provider_factory=_factory)
+    report = benchmarker.run(verify_command=verify, model_ids=model_ids, limit=limit)
+
+    table = Table(title="HintLoop Git Replay Benchmark")
+    table.add_column("Model", style="bold", no_wrap=True)
+    table.add_column("Passed")
+    table.add_column("Tried")
+    table.add_column("Pass Rate")
+    table.add_column("Avg Time (s)")
+
+    for stat in report.models:
+        table.add_row(
+            stat.model_id,
+            str(stat.passed),
+            str(stat.tried),
+            f"{stat.pass_rate * 100:.1f}%",
+            f"{stat.avg_time_s:.2f}",
+        )
+    console.print(table)
+
+    if report.skipped_commits:
+        console.print(f"\n[bold]Skipped commits ({len(report.skipped_commits)}):[/bold]")
+        for skip in report.skipped_commits:
+            console.print(f"  • {skip.commit} ({skip.subject}): {skip.reason}")
+
+    if report.small_sample_warning:
+        console.print(f"\n[yellow]{report.small_sample_warning}[/yellow]")
+
+    if report.report_path:
+        console.print(f"\n[dim]Report saved to {report.report_path}[/dim]")

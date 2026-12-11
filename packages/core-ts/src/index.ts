@@ -102,6 +102,23 @@ export interface WebRunEvent {
   data: Record<string, unknown>;
 }
 
+export interface ReplayModelStats {
+  model_id: string;
+  passed: number;
+  tried: number;
+  pass_rate: number;
+  avg_time_s: number;
+}
+
+export interface ReplayReport {
+  timestamp: string;
+  verify_command: string;
+  models: ReplayModelStats[];
+  skipped_commits: Array<{ commit: string; subject: string; reason: string }>;
+  small_sample_warning?: string | null;
+  safety_notice: string;
+}
+
 export const CORE_VERSION = "0.1.0";
 export const RAM_OVERHEAD_MULTIPLIER = 1.3;
 
