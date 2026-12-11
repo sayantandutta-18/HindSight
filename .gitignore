@@ -1,0 +1,20 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Node / TypeScript
+node_modules/
+dist/
+.tsbuildinfo
+
+# Secrets & Local Runtime State
+.env
+.env.*
+.hintloop/
+hintloop.toml
+
+# Local Scratch / Playground
+playground/
