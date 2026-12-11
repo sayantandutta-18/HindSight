@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,9 +15,11 @@ from hintloop.assumptions import (
     AssumptionGate,
     AssumptionRecord,
 )
+from hintloop.memory import FailureMemory, format_lessons_context
 from hintloop.providers import ChatProvider, ProviderError, ToolCall
+from hintloop.repomap import RepoMapper
 from hintloop.router import RoutingDecision, RoutingInput, classify_task
-from hintloop.safety import CommandGate
+from hintloop.safety import CommandGate, redact_secrets
 from hintloop.tools import SecurityError, ToolExecutionError, WorkspaceTools
 
 MAX_STEPS = 15
@@ -130,30 +131,6 @@ AGENT_TOOLS: list[dict[str, Any]] = [
     },
 ]
 
-_SECRET_PATTERNS = (
-    re.compile(r"sk-[A-Za-z0-9_-]{12,}"),
-    re.compile(r"AIza[A-Za-z0-9_-]{16,}"),
-    re.compile(r"ghp_[A-Za-z0-9]{16,}"),
-    re.compile(r"gsk_[A-Za-z0-9_-]{16,}"),
-    re.compile(r"AKIA[0-9A-Z]{16}"),
-    re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._-]{10,}"),
-    re.compile(
-        r"(?i)((?:api_key|apikey|secret|token|password|credential)\s*[=:]\s*['\"]?)([^\s'\"]+)"
-    ),
-)
-
-
-def redact_secrets(text: str) -> str:
-    """Scrub secret-shaped tokens and key assignments from log text."""
-    redacted = text
-    for pattern in _SECRET_PATTERNS:
-        if pattern.groups in {1, 2}:
-            redacted = pattern.sub(r"\1[REDACTED]", redacted)
-        else:
-            redacted = pattern.sub("[REDACTED]", redacted)
-    return redacted
-
-
 def _redact_obj(value: Any) -> Any:
     if isinstance(value, str):
         return redact_secrets(value)
@@ -198,6 +175,9 @@ class AgentRunner:
         assumption_gate: AssumptionGate | None = None,
         max_steps: int = MAX_STEPS,
         routing_decision: RoutingDecision | None = None,
+        memory: FailureMemory | None = None,
+        repo_mapper: RepoMapper | None = None,
+        max_map_chars: int = 6000,
     ) -> None:
         self.workspace_root = workspace_root.resolve()
         self.provider = provider
@@ -210,6 +190,11 @@ class AgentRunner:
         )
         self.max_steps = max_steps
         self.routing_decision = routing_decision
+        self.memory = memory if memory is not None else FailureMemory(self.workspace_root)
+        self.repo_mapper = (
+            repo_mapper if repo_mapper is not None else RepoMapper(self.workspace_root)
+        )
+        self.max_map_chars = max_map_chars
 
     def _execute_tool(self, call: ToolCall) -> tuple[str, str | None, bool]:
         """Dispatch a single tool call and return `(output, error, should_abort)`."""
@@ -252,19 +237,37 @@ class AgentRunner:
                 return json.dumps([m.model_dump() for m in matches]), None, False
 
             if name == "edit_file":
+                target_path = str(args["path"])
+                warnings = self.memory.check_file_warning(target_path)
                 res = self.tools.edit_file(
-                    path=str(args["path"]),
+                    path=target_path,
                     old_text=str(args["old_text"]),
                     new_text=str(args["new_text"]),
                 )
-                return res.model_dump_json(), None, False
+                payload = res.model_dump_json()
+                if warnings:
+                    warn_ids = ", ".join(w.id for w in warnings)
+                    payload = (
+                        f"WARNING: '{target_path}' was linked to past failure lesson(s) "
+                        f"[{warn_ids}].\n{payload}"
+                    )
+                return payload, None, False
 
             if name == "create_file":
+                target_path = str(args["path"])
+                warnings = self.memory.check_file_warning(target_path)
                 res = self.tools.create_file(
-                    path=str(args["path"]),
+                    path=target_path,
                     content=str(args["content"]),
                 )
-                return res.model_dump_json(), None, False
+                payload = res.model_dump_json()
+                if warnings:
+                    warn_ids = ", ".join(w.id for w in warnings)
+                    payload = (
+                        f"WARNING: '{target_path}' was linked to past failure lesson(s) "
+                        f"[{warn_ids}].\n{payload}"
+                    )
+                return payload, None, False
 
             if name == "run_command":
                 raw_args = args.get("args")
@@ -317,9 +320,25 @@ class AgentRunner:
             else classify_task(RoutingInput(task=task, files=files or []))
         )
 
+        lessons = self.memory.retrieve_lessons(task, candidate_files=files)
+        priority_files = list(files or []) + [
+            fpath for lesson in lessons for fpath in lesson.files_touched
+        ]
+        repo_map = self.repo_mapper.build_map(
+            max_chars=self.max_map_chars,
+            priority_files=priority_files,
+            task_hint=task,
+        )
+        lessons_block = format_lessons_context(lessons)
+        user_parts = [task]
+        if repo_map and repo_map != "(no source files indexed)":
+            user_parts.append(f"[REPO MAP]\n{repo_map}\n[END REPO MAP]")
+        if lessons_block:
+            user_parts.append(lessons_block)
+
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": task},
+            {"role": "user", "content": "\n\n".join(user_parts)},
         ]
         steps: list[AgentStepRecord] = []
         repeat_counts: dict[str, int] = {}

@@ -60,6 +60,24 @@ export interface VerificationReport {
   attempt: number;
 }
 
+export interface MemoryEntry {
+  id: string;
+  timestamp: string;
+  task: string;
+  files_touched: string[];
+  error_summary: string;
+  fix_pattern?: string | null;
+  model_used: string;
+}
+
+export interface RepoMapFileSummary {
+  path: string;
+  language: "python" | "typescript" | "javascript";
+  docstring?: string | null;
+  imports: string[];
+  symbols: string[];
+}
+
 export const CORE_VERSION = "0.1.0";
 export const RAM_OVERHEAD_MULTIPLIER = 1.3;
 

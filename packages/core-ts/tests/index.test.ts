@@ -7,9 +7,11 @@ import {
   type AgentStepRecord,
   type AssumptionRecord,
   type AssumptionStatus,
+  type MemoryEntry,
   type ModelProvider,
   type ModelSpec,
   type ModelTier,
+  type RepoMapFileSummary,
   type RoutingDecision,
   type RoutingSignal,
   type VerificationReport,
@@ -96,5 +98,27 @@ describe("@hintloop/core", () => {
 
     expect(report.status).toBe("passed");
     expect(report.attempt).toBe(2);
+  });
+
+  it("supports MemoryEntry and RepoMapFileSummary types", () => {
+    const entry: MemoryEntry = {
+      id: "abc12345",
+      timestamp: "2026-12-12T00:00:00Z",
+      task: "Fix parser",
+      files_touched: ["parser.py"],
+      error_summary: "IndexError",
+      fix_pattern: "Check bounds",
+      model_used: "qwen2.5-coder:3b",
+    };
+    const summary: RepoMapFileSummary = {
+      path: "src/math_ops.py",
+      language: "python",
+      docstring: "Math utilities.",
+      imports: ["math"],
+      symbols: ["def add(a: int, b: int) -> int [L1-2]"],
+    };
+
+    expect(entry.files_touched).toEqual(["parser.py"]);
+    expect(summary.language).toBe("python");
   });
 });

@@ -9,6 +9,7 @@ the workspace.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
@@ -46,6 +47,29 @@ BLOCKED_BINARIES = frozenset(
 
 _SENSITIVE_SUBSTRINGS = ("KEY", "SECRET", "TOKEN", "PASSWORD", "CREDENTIAL")
 _SENSITIVE_PREFIXES = ("AWS_", "GITHUB_")
+
+_SECRET_PATTERNS = (
+    re.compile(r"sk-[A-Za-z0-9_-]{12,}"),
+    re.compile(r"AIza[A-Za-z0-9_-]{16,}"),
+    re.compile(r"ghp_[A-Za-z0-9]{16,}"),
+    re.compile(r"gsk_[A-Za-z0-9_-]{16,}"),
+    re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._-]{10,}"),
+    re.compile(
+        r"(?i)((?:api_key|apikey|secret|token|password|credential)\s*[=:]\s*['\"]?)([^\s'\"]+)"
+    ),
+)
+
+
+def redact_secrets(text: str) -> str:
+    """Scrub secret-shaped tokens and key assignments from log or memory text."""
+    redacted = text
+    for pattern in _SECRET_PATTERNS:
+        if pattern.groups in {1, 2}:
+            redacted = pattern.sub(r"\1[REDACTED]", redacted)
+        else:
+            redacted = pattern.sub("[REDACTED]", redacted)
+    return redacted
 
 
 class CommandPolicyResult(BaseModel):

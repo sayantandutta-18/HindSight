@@ -29,7 +29,9 @@ from hintloop.catalog import (
     load_catalog,
 )
 from hintloop.config import HintLoopConfig, ModelSpec, ModelTier, load_config
+from hintloop.memory import FailureMemory
 from hintloop.providers import OpenAICompatibleProvider, ProviderError
+from hintloop.repomap import RepoMapper
 from hintloop.router import RoutingInput, classify_task, select_model_for_tier
 from hintloop.safety import CommandGate, classify_command_policy
 from hintloop.tools import WorkspaceTools
@@ -50,8 +52,14 @@ safety_app = typer.Typer(
     help="Inspect command safety policies.",
     no_args_is_help=True,
 )
+memory_app = typer.Typer(
+    name="memory",
+    help="Inspect and manage cross-run failure memory.",
+    no_args_is_help=True,
+)
 app.add_typer(models_app, name="models")
 app.add_typer(safety_app, name="safety")
+app.add_typer(memory_app, name="memory")
 console = Console()
 
 OLLAMA_TAGS_URL = "http://localhost:11434/api/tags"
@@ -640,3 +648,88 @@ def run(
     console.print(f"[bold]Response:[/bold] {result.final_response}")
     if result.trace_path is not None:
         console.print(f"[dim]Trace saved to {result.trace_path}[/dim]")
+
+
+@memory_app.command("list")
+def memory_list(
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Target workspace directory."),
+) -> None:
+    """List recorded failure lessons in `.hintloop/memory.jsonl`."""
+    mem = FailureMemory(Path(workspace).resolve())
+    entries = mem.load_entries()
+    if not entries:
+        console.print("[dim]No failure lessons recorded.[/dim]")
+        return
+
+    table = Table(title="HintLoop Failure Memory")
+    table.add_column("ID", style="bold", no_wrap=True)
+    table.add_column("Timestamp", no_wrap=True)
+    table.add_column("Model")
+    table.add_column("Files")
+    table.add_column("Task")
+    for entry in entries:
+        files_str = ", ".join(entry.files_touched) or "-"
+        table.add_row(entry.id, entry.timestamp, entry.model_used, files_str, entry.task[:60])
+    console.print(table)
+
+
+@memory_app.command("show")
+def memory_show(
+    lesson_id: str = typer.Argument(..., help="Lesson ID to inspect."),
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Target workspace directory."),
+) -> None:
+    """Show full details for a single failure lesson."""
+    mem = FailureMemory(Path(workspace).resolve())
+    entry = mem.get_entry(lesson_id)
+    if entry is None:
+        console.print(f"[red]Lesson not found:[/red] {lesson_id}")
+        raise typer.Exit(code=1)
+
+    body = (
+        f"[bold]ID:[/bold] {entry.id}\n"
+        f"[bold]Timestamp:[/bold] {entry.timestamp}\n"
+        f"[bold]Model:[/bold] {entry.model_used}\n"
+        f"[bold]Task:[/bold] {entry.task}\n"
+        f"[bold]Files:[/bold] {', '.join(entry.files_touched) or '-'}\n"
+        f"[bold]Error:[/bold]\n{entry.error_summary}\n"
+        f"[bold]Fix Pattern:[/bold] {entry.fix_pattern or '(none)'}"
+    )
+    console.print(Panel(body, title=f"Memory Lesson {entry.id}"))
+
+
+@memory_app.command("forget")
+def memory_forget(
+    lesson_id: str | None = typer.Argument(None, help="Lesson ID to remove."),
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Target workspace directory."),
+    all_lessons: bool = typer.Option(False, "--all", help="Remove all recorded lessons."),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompt for --all."),
+) -> None:
+    """Delete one or all recorded failure lessons."""
+    mem = FailureMemory(Path(workspace).resolve())
+    if all_lessons:
+        if not yes and not typer.confirm("Forget ALL recorded failure lessons?", default=False):
+            console.print("[dim]Aborted.[/dim]")
+            return
+        removed = mem.forget_all()
+        console.print(f"[green]Removed {removed} lesson(s).[/green]")
+        return
+
+    if not lesson_id:
+        console.print("[red]Provide a lesson_id or pass --all.[/red]")
+        raise typer.Exit(code=1)
+
+    if mem.forget_entry(lesson_id):
+        console.print(f"[green]Forgot lesson {lesson_id}.[/green]")
+    else:
+        console.print(f"[red]Lesson not found:[/red] {lesson_id}")
+        raise typer.Exit(code=1)
+
+
+@app.command("map")
+def repo_map_cmd(
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Target workspace directory."),
+    max_chars: int = typer.Option(6000, "--max-chars", help="Maximum character budget."),
+) -> None:
+    """Preview the compressed AST repo map for a workspace."""
+    mapper = RepoMapper(Path(workspace).resolve())
+    typer.echo(mapper.build_map(max_chars=max_chars))

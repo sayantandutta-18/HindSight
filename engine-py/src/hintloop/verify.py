@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from hintloop.agent import AgentRunner, AgentRunResult
 from hintloop.assumptions import AssumptionGate
 from hintloop.config import ModelTier
+from hintloop.memory import FailureMemory
 from hintloop.providers import ChatProvider
 from hintloop.router import RoutingDecision, RoutingInput, classify_task
 from hintloop.safety import CommandGate
@@ -274,6 +275,8 @@ def run_verified_task(
 
         verify_gate = CommandGate(active_dir, approval_callback=command_approval_callback)
         verifier = Verifier(verify_gate)
+        memory = FailureMemory(workspace_root)
+        recorded_lesson_ids: list[str] = []
 
         while current_tier is not None:
             provider, model_id = provider_factory(current_tier)
@@ -290,6 +293,7 @@ def run_verified_task(
                 command_gate=cmd_gate,
                 assumption_gate=assumption_gate,
                 routing_decision=routing.model_copy(update={"tier": current_tier}),
+                memory=memory,
             )
 
             last_agent_result = runner.run(current_prompt)
@@ -304,8 +308,31 @@ def run_verified_task(
             report.tampering_warnings = audit_test_tampering(before_tests, after_tests)
             reports.append(report)
 
-            if report.status in {"passed", "could_not_run"}:
+            if report.status == "passed":
+                for lesson_id in recorded_lesson_ids:
+                    memory.update_fix_pattern(
+                        lesson_id,
+                        f"Resolved by {current_tier}/{model_id}: "
+                        f"{last_agent_result.final_response[:200]}",
+                    )
                 break
+
+            if report.status == "could_not_run":
+                break
+
+            files_touched = [
+                str(step.arguments.get("path", ""))
+                for step in last_agent_result.steps
+                if step.tool_name in {"edit_file", "create_file"}
+                and step.arguments.get("path")
+            ]
+            lesson = memory.record_failure(
+                task=task,
+                files_touched=files_touched,
+                error_summary=report.output[-500:] if report.output else "Verification failed.",
+                model_used=model_id,
+            )
+            recorded_lesson_ids.append(lesson.id)
 
             promoted = next_tier(current_tier)
             if promoted is None:
