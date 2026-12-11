@@ -19,6 +19,11 @@ export {
   type RoutingInput,
   type RoutingSignal,
 } from "./router.js";
+export {
+  detectPromptInjection,
+  isBlockedSecretPath,
+  normalizeRelativePath,
+} from "./safety.js";
 
 export const CORE_VERSION = "0.1.0";
 export const RAM_OVERHEAD_MULTIPLIER = 1.3;
