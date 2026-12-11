@@ -1,0 +1,16 @@
+{
+  "name": "@hintloop/core",
+  "version": "0.1.0",
+  "description": "Portable TypeScript routing and schema core for HintLoop",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
