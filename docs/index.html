@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HintLoop (HindSight) — Local-First AI Coding Harness</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --border: #1f2937;
+      --text: #f9fafb;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding: 48px 20px;
+      text-align: center;
+      background: linear-gradient(180deg, #0f172a 0%, #0b1120 100%);
+    }
+    header h1 { margin: 0 0 12px 0; font-size: 2.5rem; }
+    header p { max-width: 720px; margin: 0 auto 20px auto; color: var(--muted); font-size: 1.1rem; }
+    .cta {
+      display: inline-block;
+      background: var(--accent);
+      color: #082f49;
+      text-decoration: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-weight: 700;
+    }
+    main { max-width: 1040px; margin: 0 auto; padding: 32px 20px; display: grid; gap: 24px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    h2 { margin-top: 0; color: var(--accent); font-size: 1.3rem; }
+    h3 { margin: 0 0 8px 0; font-size: 1.05rem; }
+    pre {
+      background: #030712;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      overflow-x: auto;
+      font-size: 0.9rem;
+    }
+    ol, ul { padding-left: 20px; margin: 8px 0; }
+    .badge {
+      display: inline-block;
+      padding: 2px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      background: #1e293b;
+      color: var(--ok);
+      margin-bottom: 12px;
+    }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      padding: 24px;
+      border-top: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+    footer a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="badge">v0.1.0 · Open Source MIT · Local-First</span>
+    <h1>HintLoop (HindSight)</h1>
+    <p>
+      Turn small local Ollama models and zero-cost cloud APIs into a reliable,
+      self-verifying coding partner with pre-edit assumption gates, Git shadow
+      worktree isolation, and automatic test-verified tier escalation.
+    </p>
+    <a class="cta" href="https://github.com/sayantandutta-18/HindSight">View on GitHub</a>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>7-Stage Execution Pipeline</h2>
+      <ol>
+        <li><strong>Memory &amp; AST Repo-Map Injection:</strong> Retrieves up to 3 relevant past lessons from <code>.hintloop/memory.jsonl</code> and builds a compact Python/TS/JS symbol map.</li>
+        <li><strong>Hardware-Aware Tier Classification:</strong> Scores task signals across <code>local</code>, <code>mid</code>, and <code>frontier</code> tiers with <code>psutil</code> 1.3x KV-cache RAM fit checks.</li>
+        <li><strong>Pre-Edit Assumption Gate:</strong> Forces <code>declare_assumptions</code> before any file edit or command execution so humans can approve, correct, or abort.</li>
+        <li><strong>Git Shadow Worktree Isolation:</strong> Executes trial edits inside a detached temporary Git worktree so your active working directory stays clean.</li>
+        <li><strong>Gated ReAct Agent Loop:</strong> Workspace-contained file tools, secret blocking, prompt-injection warnings, and <code>shell=False</code> command allowlisting.</li>
+        <li><strong>Auto-Verifier &amp; Tier Escalation:</strong> Auto-detects <code>pytest</code>, <code>ruff</code>, <code>npm test</code>, or <code>cargo test</code> and escalates failed runs to stronger model tiers.</li>
+        <li><strong>Diff Approval &amp; Lesson Distillation:</strong> Presents unified diffs before merging back, records sanitized failure lessons, and tracks fixes.</li>
+      </ol>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h3>Multi-Tier Free Catalog</h3>
+        <p>Curated local Ollama weights (Qwen 2.5 Coder, Qwen 3, DeepSeek-R1, Llama 3.2, Phi-4) paired with zero-cost Gemini, Groq, and OpenRouter <code>:free</code> endpoints.</p>
+      </div>
+      <div class="card">
+        <h3>Portable Hybrid Core</h3>
+        <p>Python 3.11+ execution engine (<code>engine-py/</code>) synchronized with a runtime-portable TypeScript routing and safety core (<code>packages/core-ts/</code>).</p>
+      </div>
+      <div class="card">
+        <h3>Honest Safety Boundaries</h3>
+        <p>Enforces workspace path containment, credential blocking (<code>.env</code>, <code>.ssh/</code>, <code>.aws/</code>), and <code>shell=False</code> command gating. <strong>Not an OS-level sandbox.</strong></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Quickstart Commands</h2>
+      <pre><code>pip install -e "./engine-py"
+hintloop doctor
+hintloop models list
+hintloop run "Fix parser edge case" --verify auto
+hintloop web --workspace . --port 8765
+hintloop replay --verify "pytest -q" --limit 5</code></pre>
+    </section>
+  </main>
+
+  <footer>
+    MIT License © 2026 Sayantan Dutta · <a href="https://github.com/sayantandutta-18/HindSight">github.com/sayantandutta-18/HindSight</a>
+  </footer>
+</body>
+</html>
