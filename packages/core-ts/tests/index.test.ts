@@ -12,6 +12,8 @@ import {
   type ModelTier,
   type RoutingDecision,
   type RoutingSignal,
+  type VerificationReport,
+  type VerificationStatus,
 } from "../src/index.js";
 
 describe("@hintloop/core", () => {
@@ -78,5 +80,21 @@ describe("@hintloop/core", () => {
 
     expect(assumption.status).toBe("corrected");
     expect(step.step).toBe(1);
+  });
+
+  it("supports VerificationStatus and VerificationReport types", () => {
+    const status: VerificationStatus = "passed";
+    const report: VerificationReport = {
+      status,
+      commands: [["pytest", "-q"]],
+      output: "3 passed",
+      tampering_warnings: [],
+      tier_used: "mid",
+      model_used: "gemini-2.5-flash",
+      attempt: 2,
+    };
+
+    expect(report.status).toBe("passed");
+    expect(report.attempt).toBe(2);
   });
 });

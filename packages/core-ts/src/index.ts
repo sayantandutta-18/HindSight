@@ -48,6 +48,18 @@ export interface AgentStepRecord {
   error?: string | null;
 }
 
+export type VerificationStatus = "passed" | "failed" | "could_not_run";
+
+export interface VerificationReport {
+  status: VerificationStatus;
+  commands: string[][];
+  output: string;
+  tampering_warnings: string[];
+  tier_used?: ModelTier | null;
+  model_used?: string | null;
+  attempt: number;
+}
+
 export const CORE_VERSION = "0.1.0";
 export const RAM_OVERHEAD_MULTIPLIER = 1.3;
 

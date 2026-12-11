@@ -28,11 +28,12 @@ from hintloop.catalog import (
     get_model_by_id,
     load_catalog,
 )
-from hintloop.config import HintLoopConfig, ModelSpec, load_config
+from hintloop.config import HintLoopConfig, ModelSpec, ModelTier, load_config
 from hintloop.providers import OpenAICompatibleProvider, ProviderError
 from hintloop.router import RoutingInput, classify_task, select_model_for_tier
 from hintloop.safety import CommandGate, classify_command_policy
 from hintloop.tools import WorkspaceTools
+from hintloop.verify import run_verified_task
 
 app = typer.Typer(
     name="hintloop",
@@ -506,6 +507,16 @@ def run(
         "--yes-assumptions",
         help="Auto-accept assumptions as unreviewed (still requires diff/command approval).",
     ),
+    verify: str | None = typer.Option(
+        None,
+        "--verify",
+        help="Verification mode ('auto' or explicit command like 'pytest -q').",
+    ),
+    no_worktree: bool = typer.Option(
+        False,
+        "--no-worktree",
+        help="Disable Git shadow worktree isolation when running with --verify.",
+    ),
 ) -> None:
     """Run the gated multi-step coding agent on a workspace."""
     ws_root = Path(workspace).resolve()
@@ -545,6 +556,67 @@ def run(
             title="HintLoop Run",
         )
     )
+
+    if verify is not None:
+        def _provider_for_tier(tier: ModelTier) -> tuple[OpenAICompatibleProvider, str]:
+            if model is not None and tier == routing_decision.tier:
+                chosen = selected_model
+            else:
+                chosen = select_model_for_tier(
+                    tier=tier,
+                    catalog=models,
+                    available_ram_gb=avail_ram_gb,
+                    ready_model_ids=ready_ids,
+                    requires_tools=True,
+                ) or selected_model
+            return OpenAICompatibleProvider(chosen, timeout=config.timeout_seconds), chosen.id
+
+        def _apply_worktree_patch(diff_text: str) -> bool:
+            if not diff_text.strip():
+                return True
+            console.print(
+                Panel(Syntax(diff_text, "diff"), title="Shadow Worktree Final Diff")
+            )
+            return typer.confirm("Apply verified patch to main workspace?", default=False)
+
+        verified = run_verified_task(
+            workspace_root=ws_root,
+            task=task,
+            verify_spec=verify,
+            provider_factory=_provider_for_tier,
+            diff_approval_callback=_interactive_diff_callback,
+            command_approval_callback=_interactive_command_callback,
+            assumption_callback=_interactive_assumption_callback,
+            yes_assumptions=yes_assumptions,
+            use_worktree=not no_worktree,
+            initial_routing=routing_decision,
+            apply_callback=_apply_worktree_patch,
+        )
+        if verified.worktree_warning:
+            console.print(f"[yellow]Worktree notice:[/yellow] {verified.worktree_warning}")
+
+        for rep in verified.reports:
+            badge_color = {
+                "passed": "green",
+                "failed": "red",
+                "could_not_run": "yellow",
+            }[rep.status]
+            console.print(
+                f"Attempt {rep.attempt} ({rep.tier_used}/{rep.model_used}): "
+                f"[{badge_color}]{rep.status.upper()}[/{badge_color}]"
+            )
+            for warn in rep.tampering_warnings:
+                console.print(f"[bold red]{warn}[/bold red]")
+
+        if verified.verification.status == "passed":
+            if verified.worktree_isolated and not verified.applied_to_main:
+                console.print("[dim]Patch not applied; main workspace remains unchanged.[/dim]")
+        else:
+            console.print(
+                "[dim]Verification did not pass. Main workspace was not modified by shadow "
+                "worktree; run `git status` to inspect.[/dim]"
+            )
+        return
 
     provider = OpenAICompatibleProvider(selected_model, timeout=config.timeout_seconds)
     tools = WorkspaceTools(ws_root, approval_callback=_interactive_diff_callback)
