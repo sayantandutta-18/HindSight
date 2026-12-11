@@ -20,9 +20,12 @@ export {
   type RoutingSignal,
 } from "./router.js";
 export {
+  classifyCommandPolicy,
   detectPromptInjection,
   isBlockedSecretPath,
   normalizeRelativePath,
+  type CommandPolicyResult,
+  type CommandPolicyStatus,
 } from "./safety.js";
 
 export const CORE_VERSION = "0.1.0";

@@ -58,3 +58,62 @@ export function detectPromptInjection(content: string): boolean {
   const lowered = content.toLowerCase();
   return INJECTION_PHRASES.some((phrase) => lowered.includes(phrase));
 }
+
+export type CommandPolicyStatus = "blocked" | "requires_approval" | "invalid";
+
+export interface CommandPolicyResult {
+  status: CommandPolicyStatus;
+  reason: string;
+}
+
+const BLOCKED_BINARIES = new Set([
+  "rm",
+  "del",
+  "rmdir",
+  "rd",
+  "format",
+  "shutdown",
+  "reboot",
+  "mkfs",
+  "dd",
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "cmd",
+  "cmd.exe",
+  "powershell",
+  "powershell.exe",
+  "pwsh",
+  "pwsh.exe",
+]);
+
+function executableName(arg0: string): string {
+  const trimmed = arg0.trim().replaceAll("\\", "/");
+  const idx = trimmed.lastIndexOf("/");
+  const base = idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+  return base.toLowerCase();
+}
+
+export function classifyCommandPolicy(args: string[]): CommandPolicyResult {
+  if (!args || args.length === 0 || !args[0].trim()) {
+    return {
+      status: "invalid",
+      reason: "Command argument list is empty.",
+    };
+  }
+
+  const exeName = executableName(args[0]);
+  const stem = exeName.endsWith(".exe") ? exeName.slice(0, -4) : exeName;
+  if (BLOCKED_BINARIES.has(exeName) || BLOCKED_BINARIES.has(stem)) {
+    return {
+      status: "blocked",
+      reason: `Executable '${exeName}' is permanently blocked.`,
+    };
+  }
+
+  return {
+    status: "requires_approval",
+    reason: `Command '${exeName}' requires explicit human approval.`,
+  };
+}

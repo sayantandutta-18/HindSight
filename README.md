@@ -16,5 +16,8 @@
 - [AGENTS.md](AGENTS.md) — Strict agent rules and checkpoint workflow
 - [docs/SPEC.md](docs/SPEC.md) — Full architecture and security specification
 
+## Safety Boundaries
+HintLoop enforces workspace path containment and secret blocking on file tools, and gates shell commands (`shell=False`, destructive/shell binary blocks, environment variable sanitization, and explicit human approval). **However, HintLoop is NOT an OS-level sandbox**: an approved command can still read or modify files outside the workspace.
+
 ## License
 [MIT](LICENSE) © 2026 Sayantan Dutta

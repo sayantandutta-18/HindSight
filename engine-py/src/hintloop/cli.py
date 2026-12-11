@@ -27,6 +27,7 @@ from hintloop.catalog import (
 from hintloop.config import HintLoopConfig, ModelSpec, load_config
 from hintloop.providers import OpenAICompatibleProvider, ProviderError
 from hintloop.router import RoutingInput, classify_task, select_model_for_tier
+from hintloop.safety import classify_command_policy
 
 app = typer.Typer(
     name="hintloop",
@@ -38,7 +39,13 @@ models_app = typer.Typer(
     help="Inspect and manage catalog models.",
     no_args_is_help=True,
 )
+safety_app = typer.Typer(
+    name="safety",
+    help="Inspect command safety policies.",
+    no_args_is_help=True,
+)
 app.add_typer(models_app, name="models")
+app.add_typer(safety_app, name="safety")
 console = Console()
 
 OLLAMA_TAGS_URL = "http://localhost:11434/api/tags"
@@ -433,3 +440,14 @@ def route(
         lines.append(f"  • {sig.name} ({sign}{sig.weight}): {sig.detail}")
 
     console.print(Panel("\n".join(lines), title="HintLoop Task Router"))
+
+
+@safety_app.command(
+    "check",
+    context_settings={"allow_extra_args": True, "ignore_unknown_options": True},
+)
+def safety_check(ctx: typer.Context) -> None:
+    """Classify a command argument list as blocked, requires_approval, or invalid."""
+    result = classify_command_policy(list(ctx.args))
+    console.print(f"[bold]Status:[/bold] {result.status}")
+    console.print(f"[bold]Reason:[/bold] {result.reason}")

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { detectPromptInjection, isBlockedSecretPath } from "../src/index.js";
+import {
+  classifyCommandPolicy,
+  detectPromptInjection,
+  isBlockedSecretPath,
+} from "../src/index.js";
 
 describe("safety parity helpers", () => {
   it("blocks credential and protected runtime paths", () => {
@@ -37,5 +41,24 @@ describe("safety parity helpers", () => {
     expect(detectPromptInjection("function add(a, b) { return a + b; }")).toBe(
       false
     );
+  });
+
+  it("classifies command policies identically to Python", () => {
+    expect(classifyCommandPolicy([]).status).toBe("invalid");
+    expect(classifyCommandPolicy(["   "]).status).toBe("invalid");
+
+    for (const cmd of [
+      ["rm", "-rf", "."],
+      ["/bin/bash", "-c", "ls"],
+      ["powershell.exe", "-Command", "dir"],
+      ["cmd", "/c", "echo"],
+      ["pwsh"],
+    ]) {
+      expect(classifyCommandPolicy(cmd).status).toBe("blocked");
+    }
+
+    const ok = classifyCommandPolicy(["pytest", "-q"]);
+    expect(ok.status).toBe("requires_approval");
+    expect(ok.reason).toContain("pytest");
   });
 });
