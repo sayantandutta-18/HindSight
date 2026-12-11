@@ -13,6 +13,8 @@ dependencies = [
     "httpx>=0.27.0",
     "pydantic>=2.7.0",
     "psutil>=5.9.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +28,9 @@ hintloop = "hintloop.cli:app"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+hintloop = ["web/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -5,14 +5,17 @@ from __future__ import annotations
 import json
 import os
 import platform
+import secrets
 import shutil
 import subprocess
+import webbrowser
 from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
 import psutil
 import typer
+import uvicorn
 from rich.console import Console
 from rich.panel import Panel
 from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TransferSpeedColumn
@@ -36,6 +39,7 @@ from hintloop.router import RoutingInput, classify_task, select_model_for_tier
 from hintloop.safety import CommandGate, classify_command_policy
 from hintloop.tools import WorkspaceTools
 from hintloop.verify import run_verified_task
+from hintloop.web.server import create_app, validate_bind_host
 
 app = typer.Typer(
     name="hintloop",
@@ -733,3 +737,38 @@ def repo_map_cmd(
     """Preview the compressed AST repo map for a workspace."""
     mapper = RepoMapper(Path(workspace).resolve())
     typer.echo(mapper.build_map(max_chars=max_chars))
+
+
+@app.command()
+def web(
+    workspace: str = typer.Option(".", "--workspace", "-w", help="Locked workspace directory."),
+    port: int = typer.Option(8765, "--port", "-p", help="Localhost port to bind."),
+    no_browser: bool = typer.Option(
+        False,
+        "--no-browser",
+        help="Do not automatically open the browser.",
+    ),
+) -> None:
+    """Launch the token-secured localhost web dashboard on 127.0.0.1."""
+    ws_root = Path(workspace).resolve()
+    if not ws_root.is_dir():
+        console.print(f"[red]Workspace directory not found:[/red] {ws_root}")
+        raise typer.Exit(code=1)
+
+    bind_host = validate_bind_host("127.0.0.1")
+    token = secrets.token_urlsafe(32)
+    fastapi_app = create_app(workspace_root=ws_root, token=token)
+    url = f"http://{bind_host}:{port}/"
+
+    console.print(
+        Panel(
+            f"[bold]URL:[/bold] {url}\n"
+            f"[bold]Workspace:[/bold] {ws_root}\n"
+            f"[bold]Bearer Token:[/bold] {token}",
+            title="HintLoop Local Web Dashboard",
+        )
+    )
+    if not no_browser:
+        webbrowser.open(url)
+
+    uvicorn.run(fastapi_app, host=bind_host, port=port, log_level="warning")

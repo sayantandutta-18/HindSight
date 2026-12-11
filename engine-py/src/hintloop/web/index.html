@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="hintloop-token" content="__HINTLOOP_TOKEN__" />
+  <title>HintLoop Local Dashboard</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 1100px; margin: 0 auto; display: grid; gap: 16px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+    }
+    h1, h2, h3 { margin: 0 0 10px 0; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input, textarea {
+      width: 100%;
+      background: #0b1220;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      font-family: inherit;
+    }
+    button {
+      background: var(--accent);
+      color: #082f49;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary { background: #334155; color: var(--text); }
+    button.danger { background: var(--err); color: #fff; }
+    button.ok { background: var(--ok); color: #052e16; }
+    pre {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-size: 13px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: #334155;
+    }
+    .hidden { display: none; }
+    .muted { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="row" style="justify-content: space-between;">
+        <h1>HintLoop Local Dashboard</h1>
+        <span id="workspaceBadge" class="badge">Loading...</span>
+      </div>
+      <div id="ramSummary" class="muted"></div>
+    </div>
+
+    <div class="card">
+      <h2>Task Runner</h2>
+      <div style="display: grid; gap: 10px;">
+        <textarea id="taskInput" rows="3" placeholder="Describe the coding task..."></textarea>
+        <div class="row">
+          <input id="verifyInput" type="text" placeholder="Optional --verify (e.g. auto or pytest -q)" style="flex: 1;" />
+          <label class="row" style="gap: 6px;">
+            <input id="yesAssumptions" type="checkbox" style="width: auto;" />
+            <span>--yes-assumptions</span>
+          </label>
+          <button id="routeBtn" class="secondary">Preview Route</button>
+          <button id="runBtn">Run Task</button>
+        </div>
+      </div>
+      <div id="routePanel" class="hidden" style="margin-top: 12px;">
+        <span id="routeTierBadge" class="badge"></span>
+        <pre id="routeDetails"></pre>
+      </div>
+    </div>
+
+    <div id="approvalCard" class="card hidden">
+      <h2 id="approvalTitle">Approval Required</h2>
+      <pre id="approvalPayload"></pre>
+      <div id="correctionBox" class="hidden" style="margin: 8px 0;">
+        <input id="correctionInput" type="text" placeholder="Semicolon-separated corrected assumptions..." />
+      </div>
+      <div class="row" style="margin-top: 10px;">
+        <button id="approveBtn" class="ok">Approve</button>
+        <button id="correctBtn" class="secondary hidden">Submit Corrections</button>
+        <button id="rejectBtn" class="danger">Reject / Abort</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Live Execution Timeline</h2>
+      <div id="timeline" style="display: grid; gap: 8px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content: space-between;">
+        <h2>Failure Memory</h2>
+        <button id="refreshStatusBtn" class="secondary">Refresh</button>
+      </div>
+      <div id="memoryList" style="display: grid; gap: 8px; margin-top: 8px;"></div>
+    </div>
+  </div>
+
+  <script>
+    const TOKEN = document.querySelector('meta[name="hintloop-token"]').getAttribute("content");
+    let currentRunId = null;
+    let currentPending = null;
+
+    function authHeaders(extra = {}) {
+      return Object.assign({ "Authorization": "Bearer " + TOKEN }, extra);
+    }
+
+    function appendTimelineItem(label, payloadText) {
+      const container = document.getElementById("timeline");
+      const wrap = document.createElement("div");
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      badge.textContent = label;
+      const pre = document.createElement("pre");
+      pre.textContent = payloadText;
+      wrap.appendChild(badge);
+      wrap.appendChild(pre);
+      container.appendChild(wrap);
+    }
+
+    function renderPending(pending) {
+      currentPending = pending;
+      const card = document.getElementById("approvalCard");
+      const title = document.getElementById("approvalTitle");
+      const payload = document.getElementById("approvalPayload");
+      const corrBox = document.getElementById("correctionBox");
+      const corrBtn = document.getElementById("correctBtn");
+
+      if (!pending) {
+        card.classList.add("hidden");
+        return;
+      }
+
+      card.classList.remove("hidden");
+      title.textContent = "Approval Required: " + pending.kind;
+      payload.textContent = JSON.stringify(pending.payload, null, 2);
+
+      if (pending.kind === "assumption") {
+        corrBox.classList.remove("hidden");
+        corrBtn.classList.remove("hidden");
+      } else {
+        corrBox.classList.add("hidden");
+        corrBtn.classList.add("hidden");
+      }
+    }
+
+    async function loadStatus() {
+      const res = await fetch("/api/status", { headers: authHeaders() });
+      const data = await res.json();
+      document.getElementById("workspaceBadge").textContent = data.workspace_root;
+      const readyCount = data.models.filter((m) => m.ready).length;
+      document.getElementById("ramSummary").textContent =
+        "Free RAM: " + data.available_ram_gb + " GB | Ready models: " + readyCount + "/" + data.models.length;
+
+      const memEl = document.getElementById("memoryList");
+      memEl.replaceChildren();
+      if (data.memory.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "muted";
+        empty.textContent = "No failure lessons recorded.";
+        memEl.appendChild(empty);
+        return;
+      }
+      for (const entry of data.memory) {
+        const pre = document.createElement("pre");
+        pre.textContent =
+          "[" + entry.id + "] " + entry.task +
+          "\nFiles: " + (entry.files_touched.join(", ") || "-") +
+          "\nError: " + entry.error_summary +
+          (entry.fix_pattern ? "\nFix: " + entry.fix_pattern : "");
+        memEl.appendChild(pre);
+      }
+    }
+
+    async function previewRoute() {
+      const task = document.getElementById("taskInput").value.trim();
+      if (!task) return;
+      const res = await fetch("/api/route", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ task }),
+      });
+      const data = await res.json();
+      document.getElementById("routePanel").classList.remove("hidden");
+      document.getElementById("routeTierBadge").textContent =
+        "Tier: " + data.decision.tier + " | Model: " + (data.selected_model || "none");
+      document.getElementById("routeDetails").textContent = JSON.stringify(data.decision, null, 2);
+    }
+
+    async function submitApproval(approved, corrected = null) {
+      if (!currentRunId || !currentPending) return;
+      await fetch("/api/runs/" + currentRunId + "/approve", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          approval_id: currentPending.approval_id,
+          approved,
+          corrected_assumptions: corrected,
+        }),
+      });
+      renderPending(null);
+    }
+
+    async function streamRun(runId) {
+      const res = await fetch("/api/runs/" + runId + "/events", { headers: authHeaders() });
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const chunks = buffer.split("\n\n");
+        buffer = chunks.pop() || "";
+        for (const chunk of chunks) {
+          const dataLine = chunk.split("\n").find((l) => l.startsWith("data: "));
+          if (!dataLine) continue;
+          const evt = JSON.parse(dataLine.slice(6));
+          if (evt.event_type === "pending_approval") {
+            renderPending(evt.data);
+          } else {
+            appendTimelineItem(evt.event_type, JSON.stringify(evt.data, null, 2));
+          }
+        }
+      }
+      await loadStatus();
+    }
+
+    async function startRun() {
+      const task = document.getElementById("taskInput").value.trim();
+      if (!task) return;
+      document.getElementById("timeline").replaceChildren();
+      renderPending(null);
+      const verify = document.getElementById("verifyInput").value.trim() || null;
+      const yesAssumptions = document.getElementById("yesAssumptions").checked;
+
+      const res = await fetch("/api/run", {
+        method: "POST",
+        headers: authHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ task, verify, yes_assumptions: yesAssumptions }),
+      });
+      const data = await res.json();
+      currentRunId = data.run_id;
+      await streamRun(currentRunId);
+    }
+
+    document.getElementById("refreshStatusBtn").addEventListener("click", loadStatus);
+    document.getElementById("routeBtn").addEventListener("click", previewRoute);
+    document.getElementById("runBtn").addEventListener("click", startRun);
+    document.getElementById("approveBtn").addEventListener("click", () => submitApproval(true, null));
+    document.getElementById("rejectBtn").addEventListener("click", () => submitApproval(false, null));
+    document.getElementById("correctBtn").addEventListener("click", () => {
+      const raw = document.getElementById("correctionInput").value;
+      const items = raw.split(";").map((s) => s.trim()).filter(Boolean);
+      submitApproval(true, items);
+    });
+
+    loadStatus();
+  </script>
+</body>
+</html>

@@ -16,6 +16,9 @@ import {
   type RoutingSignal,
   type VerificationReport,
   type VerificationStatus,
+  type WebPendingApproval,
+  type WebRunEvent,
+  type WebRunRequest,
 } from "../src/index.js";
 
 describe("@hintloop/core", () => {
@@ -120,5 +123,26 @@ describe("@hintloop/core", () => {
 
     expect(entry.files_touched).toEqual(["parser.py"]);
     expect(summary.language).toBe("python");
+  });
+
+  it("supports Web API contract types", () => {
+    const req: WebRunRequest = {
+      task: "Fix typo",
+      verify: "auto",
+      yes_assumptions: false,
+    };
+    const pending: WebPendingApproval = {
+      approval_id: "ab12cd34",
+      kind: "diff",
+      payload: { path: "app.py", diff: "+x=2" },
+    };
+    const evt: WebRunEvent = {
+      event_type: "pending_approval",
+      data: { approval_id: pending.approval_id },
+    };
+
+    expect(req.verify).toBe("auto");
+    expect(pending.kind).toBe("diff");
+    expect(evt.event_type).toBe("pending_approval");
   });
 });

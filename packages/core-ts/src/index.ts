@@ -78,6 +78,30 @@ export interface RepoMapFileSummary {
   symbols: string[];
 }
 
+export interface WebRunRequest {
+  task: string;
+  verify?: string | null;
+  model?: string | null;
+  yes_assumptions?: boolean;
+}
+
+export interface WebPendingApproval {
+  approval_id: string;
+  kind: "assumption" | "diff" | "command" | "worktree_apply";
+  payload: Record<string, unknown>;
+}
+
+export interface WebRunEvent {
+  event_type:
+    | "routing"
+    | "step"
+    | "pending_approval"
+    | "verification"
+    | "completed"
+    | "error";
+  data: Record<string, unknown>;
+}
+
 export const CORE_VERSION = "0.1.0";
 export const RAM_OVERHEAD_MULTIPLIER = 1.3;
 
