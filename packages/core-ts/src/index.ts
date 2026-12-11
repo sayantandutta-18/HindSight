@@ -28,6 +28,26 @@ export {
   type CommandPolicyStatus,
 } from "./safety.js";
 
+export type AssumptionStatus =
+  | "approved"
+  | "corrected"
+  | "unreviewed"
+  | "rejected";
+
+export interface AssumptionRecord {
+  declared: string[];
+  status: AssumptionStatus;
+  corrected?: string[] | null;
+}
+
+export interface AgentStepRecord {
+  step: number;
+  tool_name: string | null;
+  arguments: Record<string, unknown>;
+  output: string;
+  error?: string | null;
+}
+
 export const CORE_VERSION = "0.1.0";
 export const RAM_OVERHEAD_MULTIPLIER = 1.3;
 

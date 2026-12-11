@@ -8,6 +8,7 @@ import platform
 import shutil
 import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 
 import httpx
 import psutil
@@ -15,9 +16,12 @@ import typer
 from rich.console import Console
 from rich.panel import Panel
 from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TransferSpeedColumn
+from rich.syntax import Syntax
 from rich.table import Table
 
 from hintloop import __version__
+from hintloop.agent import AgentRunner
+from hintloop.assumptions import AssumptionGate
 from hintloop.catalog import (
     check_ram_fit,
     get_available_ram_gb,
@@ -27,7 +31,8 @@ from hintloop.catalog import (
 from hintloop.config import HintLoopConfig, ModelSpec, load_config
 from hintloop.providers import OpenAICompatibleProvider, ProviderError
 from hintloop.router import RoutingInput, classify_task, select_model_for_tier
-from hintloop.safety import classify_command_policy
+from hintloop.safety import CommandGate, classify_command_policy
+from hintloop.tools import WorkspaceTools
 
 app = typer.Typer(
     name="hintloop",
@@ -451,3 +456,115 @@ def safety_check(ctx: typer.Context) -> None:
     result = classify_command_policy(list(ctx.args))
     console.print(f"[bold]Status:[/bold] {result.status}")
     console.print(f"[bold]Reason:[/bold] {result.reason}")
+
+
+def _interactive_assumption_callback(
+    assumptions: list[str],
+) -> tuple[bool, list[str] | None]:
+    body = "\n".join(f"  {idx}. {item}" for idx, item in enumerate(assumptions, start=1))
+    if not body:
+        body = "  (No assumptions declared)"
+    console.print(Panel(body, title="Pre-Edit Assumptions"))
+
+    choice = typer.prompt("Action ([a]pprove / [c]orrect / [q]uit)", default="a").strip().lower()
+    if choice in {"q", "quit", "n", "no"}:
+        return False, None
+    if choice in {"c", "correct"}:
+        raw = typer.prompt("Enter corrected assumptions (semicolon-separated)")
+        corrected = [item.strip() for item in raw.split(";") if item.strip()]
+        return True, corrected
+    return True, None
+
+
+def _interactive_diff_callback(path: str, diff: str) -> bool:
+    console.print(Panel(Syntax(diff or "(empty diff)", "diff"), title=f"Proposed Diff: {path}"))
+    return typer.confirm(f"Apply changes to {path}?", default=False)
+
+
+def _interactive_command_callback(args: list[str]) -> bool:
+    console.print(Panel(f"Command args: {args}", title="Command Approval Required"))
+    return typer.confirm("Execute this command?", default=False)
+
+
+@app.command()
+def run(
+    task: str = typer.Argument(..., help="Coding task to execute."),
+    workspace: str = typer.Option(
+        ".",
+        "--workspace",
+        "-w",
+        help="Target workspace directory.",
+    ),
+    model: str | None = typer.Option(
+        None,
+        "--model",
+        "-m",
+        help="Optional catalog model ID override.",
+    ),
+    yes_assumptions: bool = typer.Option(
+        False,
+        "--yes-assumptions",
+        help="Auto-accept assumptions as unreviewed (still requires diff/command approval).",
+    ),
+) -> None:
+    """Run the gated multi-step coding agent on a workspace."""
+    ws_root = Path(workspace).resolve()
+    if not ws_root.is_dir():
+        console.print(f"[red]Workspace directory not found:[/red] {ws_root}")
+        raise typer.Exit(code=1)
+
+    config = load_config()
+    models = load_catalog(config=config)
+    avail_ram_gb = get_available_ram_gb()
+    installed_ollama = _fetch_ollama_installed_models(config.ollama_base_url)
+    ready_ids = _collect_ready_model_ids(models, installed_ollama)
+
+    routing_decision = classify_task(RoutingInput(task=task))
+    if model is not None:
+        selected_model = get_model_by_id(models, model)
+        if selected_model is None:
+            console.print(f"[red]Unknown model ID:[/red] {model}")
+            raise typer.Exit(code=1)
+    else:
+        selected_model = select_model_for_tier(
+            tier=routing_decision.tier,
+            catalog=models,
+            available_ram_gb=avail_ram_gb,
+            ready_model_ids=ready_ids,
+            requires_tools=True,
+        )
+        if selected_model is None:
+            selected_model = _select_default_model(models, config, installed_ollama, avail_ram_gb)
+
+    console.print(
+        Panel(
+            f"[bold]Tier:[/bold] {routing_decision.tier} (score={routing_decision.score})\n"
+            f"[bold]Model:[/bold] {selected_model.id}\n"
+            f"[bold]Workspace:[/bold] {ws_root}\n"
+            f"[bold]Reason:[/bold] {routing_decision.reason}",
+            title="HintLoop Run",
+        )
+    )
+
+    provider = OpenAICompatibleProvider(selected_model, timeout=config.timeout_seconds)
+    tools = WorkspaceTools(ws_root, approval_callback=_interactive_diff_callback)
+    command_gate = CommandGate(ws_root, approval_callback=_interactive_command_callback)
+    assumption_gate = AssumptionGate(
+        assumption_callback=_interactive_assumption_callback,
+        yes_assumptions=yes_assumptions,
+    )
+
+    runner = AgentRunner(
+        workspace_root=ws_root,
+        provider=provider,
+        tools=tools,
+        command_gate=command_gate,
+        assumption_gate=assumption_gate,
+        routing_decision=routing_decision,
+    )
+    result = runner.run(task)
+
+    console.print(f"\n[bold]Status:[/bold] {result.status}")
+    console.print(f"[bold]Response:[/bold] {result.final_response}")
+    if result.trace_path is not None:
+        console.print(f"[dim]Trace saved to {result.trace_path}[/dim]")

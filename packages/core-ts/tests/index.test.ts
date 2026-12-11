@@ -4,6 +4,9 @@ import {
   RAM_OVERHEAD_MULTIPLIER,
   checkRamFit,
   getCoreVersion,
+  type AgentStepRecord,
+  type AssumptionRecord,
+  type AssumptionStatus,
   type ModelProvider,
   type ModelSpec,
   type ModelTier,
@@ -56,5 +59,24 @@ describe("@hintloop/core", () => {
     };
 
     expect(checkRamFit(4.0, spec.ram_gb)).toBe(true);
+  });
+
+  it("supports AssumptionRecord and AgentStepRecord types", () => {
+    const status: AssumptionStatus = "corrected";
+    const assumption: AssumptionRecord = {
+      declared: ["Use MM/DD/YYYY"],
+      status,
+      corrected: ["Use ISO-8601"],
+    };
+    const step: AgentStepRecord = {
+      step: 1,
+      tool_name: "declare_assumptions",
+      arguments: { assumptions: ["Use MM/DD/YYYY"] },
+      output: "approved",
+      error: null,
+    };
+
+    expect(assumption.status).toBe("corrected");
+    expect(step.step).toBe(1);
   });
 });
