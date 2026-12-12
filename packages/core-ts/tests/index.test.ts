@@ -97,7 +97,7 @@ describe("@hintloop/core", () => {
       output: "3 passed",
       tampering_warnings: [],
       tier_used: "mid",
-      model_used: "gemini-2.5-flash",
+      model_used: "gemini-3.5-flash",
       attempt: 2,
     };
 

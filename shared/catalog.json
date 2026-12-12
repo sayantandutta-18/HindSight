@@ -176,8 +176,8 @@
     "license": "MIT"
   },
   {
-    "id": "gemini-2.5-flash",
-    "name": "Gemini 2.5 Flash",
+    "id": "gemini-3.5-flash-lite",
+    "name": "Gemini 3.5 Flash Lite",
     "tier": "mid",
     "provider": "gemini",
     "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -187,8 +187,8 @@
     "license": "Proprietary-Free-Tier"
   },
   {
-    "id": "gemini-2.0-flash",
-    "name": "Gemini 2.0 Flash",
+    "id": "gemini-3.5-flash",
+    "name": "Gemini 3.5 Flash",
     "tier": "mid",
     "provider": "gemini",
     "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -198,26 +198,26 @@
     "license": "Proprietary-Free-Tier"
   },
   {
-    "id": "llama-3.3-70b-versatile",
-    "name": "Llama 3.3 70B Versatile (Groq)",
+    "id": "qwen/qwen3.8-27b",
+    "name": "Qwen 3.8 27B (Groq)",
     "tier": "mid",
     "provider": "groq",
     "base_url": "https://api.groq.com/openai/v1",
     "api_key_env": "GROQ_API_KEY",
     "ram_gb": null,
     "supports_tools": true,
-    "license": "Llama-3.3"
+    "license": "Apache-2.0"
   },
   {
-    "id": "llama-3.1-8b-instant",
-    "name": "Llama 3.1 8B Instant (Groq)",
+    "id": "openai/gpt-oss-20b",
+    "name": "GPT-OSS 20B (Groq)",
     "tier": "mid",
     "provider": "groq",
     "base_url": "https://api.groq.com/openai/v1",
     "api_key_env": "GROQ_API_KEY",
     "ram_gb": null,
     "supports_tools": true,
-    "license": "Llama-3.1"
+    "license": "Apache-2.0"
   },
   {
     "id": "meta-llama/llama-3.3-70b-instruct:free",
@@ -231,8 +231,8 @@
     "license": "Llama-3.3"
   },
   {
-    "id": "gemini-2.5-pro",
-    "name": "Gemini 2.5 Pro",
+    "id": "gemini-3.8-flash",
+    "name": "Gemini 3.8 Flash",
     "tier": "frontier",
     "provider": "gemini",
     "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -240,6 +240,28 @@
     "ram_gb": null,
     "supports_tools": true,
     "license": "Proprietary-Free-Tier"
+  },
+  {
+    "id": "gemini-pro-latest",
+    "name": "Gemini Pro Latest",
+    "tier": "frontier",
+    "provider": "gemini",
+    "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+    "api_key_env": "GEMINI_API_KEY",
+    "ram_gb": null,
+    "supports_tools": true,
+    "license": "Proprietary-Free-Tier"
+  },
+  {
+    "id": "openai/gpt-oss-120b",
+    "name": "GPT-OSS 120B (Groq)",
+    "tier": "frontier",
+    "provider": "groq",
+    "base_url": "https://api.groq.com/openai/v1",
+    "api_key_env": "GROQ_API_KEY",
+    "ram_gb": null,
+    "supports_tools": true,
+    "license": "Apache-2.0"
   },
   {
     "id": "qwen/qwen3-coder:free",

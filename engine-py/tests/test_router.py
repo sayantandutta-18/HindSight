@@ -73,11 +73,11 @@ def test_select_model_for_tier_respects_tools_ram_and_fallback() -> None:
         tier="local",
         catalog=catalog,
         available_ram_gb=4.0,
-        ready_model_ids={"qwen2.5-coder:7b", "gemini-2.5-flash"},
+        ready_model_ids={"qwen2.5-coder:7b", "gemini-3.5-flash"},
         requires_tools=True,
     )
     assert selected_fallback is not None
-    assert selected_fallback.id == "gemini-2.5-flash"
+    assert selected_fallback.id == "gemini-3.5-flash"
 
     # Nothing ready -> returns None
     assert (
@@ -114,7 +114,7 @@ def test_cli_route_json_and_panel(monkeypatch: pytest.MonkeyPatch) -> None:
     assert res_json.exit_code == 0
     payload = json.loads(res_json.stdout)
     assert payload["tier"] == "frontier"
-    assert payload["selected_model"] == "gemini-2.5-pro"
+    assert payload["selected_model"] == "gemini-3.8-flash"
     assert any(sig["name"] == "keyword_frontier" for sig in payload["signals"])
 
     res_panel = runner.invoke(

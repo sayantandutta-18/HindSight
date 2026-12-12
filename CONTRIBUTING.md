@@ -4,7 +4,7 @@ Thank you for contributing! Please follow the repository rules in [AGENTS.md](AG
 
 ## 1. Adding a Free Model to `shared/catalog.json`
 1. Open `shared/catalog.json` and append a new JSON object with all required fields:
-   - `id`: Exact model identifier (e.g., `"qwen2.5-coder:7b"` or `"gemini-2.5-flash"`)
+   - `id`: Exact model identifier (e.g., `"qwen2.5-coder:7b"` or `"gemini-3.5-flash"`)
    - `name`: Human-readable display name
    - `tier`: `"local" | "mid" | "frontier"`
    - `provider`: `"ollama" | "gemini" | "groq" | "openrouter"`

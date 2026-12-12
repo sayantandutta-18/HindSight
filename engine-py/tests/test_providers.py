@@ -45,8 +45,8 @@ def _local_model() -> ModelSpec:
 
 def _cloud_model() -> ModelSpec:
     return ModelSpec(
-        id="gemini-2.5-flash",
-        name="Gemini 2.5 Flash",
+        id="gemini-3.5-flash",
+        name="Gemini 3.5 Flash",
         tier="mid",
         provider="gemini",
         base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
@@ -82,21 +82,21 @@ def test_ram_fit_1_3x_boundary() -> None:
 
     models = [_local_model(), _cloud_model()]
     fitting = filter_fitting_models(models, available_ram_gb=3.0)
-    assert [m.id for m in fitting] == ["gemini-2.5-flash"]
+    assert [m.id for m in fitting] == ["gemini-3.5-flash"]
 
 
 def test_load_config_from_cwd_only(tmp_path: Path) -> None:
     cfg_file = tmp_path / "hintloop.toml"
     cfg_file.write_text(
-        'default_model = "gemini-2.5-flash"\nmodel_order = ["gemini-2.5-flash"]\n',
+        'default_model = "gemini-3.5-flash"\nmodel_order = ["gemini-3.5-flash"]\n',
         encoding="utf-8",
     )
     cfg = load_config(cwd=tmp_path)
-    assert cfg.default_model == "gemini-2.5-flash"
-    assert cfg.model_order == ["gemini-2.5-flash"]
+    assert cfg.default_model == "gemini-3.5-flash"
+    assert cfg.model_order == ["gemini-3.5-flash"]
 
     ordered = load_catalog(config=cfg)
-    assert ordered[0].id == "gemini-2.5-flash"
+    assert ordered[0].id == "gemini-3.5-flash"
 
     missing_cfg = load_config(cwd=tmp_path / "empty")
     assert missing_cfg == HintLoopConfig()
@@ -221,10 +221,10 @@ def test_cli_models_list_and_pull_cloud(monkeypatch: pytest.MonkeyPatch) -> None
     res_list = runner.invoke(app, ["models", "list"], env={"COLUMNS": "140"})
     assert res_list.exit_code == 0
     assert "qwen2.5-coder:3b" in res_list.stdout
-    assert "gemini-2.5-flash" in res_list.stdout
+    assert "gemini-3.5-flash" in res_list.stdout
     assert "Ready" in res_list.stdout
 
-    res_pull = runner.invoke(app, ["models", "pull", "gemini-2.5-flash"])
+    res_pull = runner.invoke(app, ["models", "pull", "gemini-3.5-flash"])
     assert res_pull.exit_code == 0
     assert "GEMINI_API_KEY" in res_pull.stdout
 
@@ -237,6 +237,6 @@ def test_cli_ask_mocked(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(OpenAICompatibleProvider, "chat", fake_chat)
 
-    res = runner.invoke(app, ["ask", "Reply ready", "--model", "gemini-2.5-flash"])
+    res = runner.invoke(app, ["ask", "Reply ready", "--model", "gemini-3.5-flash"])
     assert res.exit_code == 0
     assert "ready" in res.stdout
