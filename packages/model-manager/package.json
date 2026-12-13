@@ -1,0 +1,20 @@
+{
+  "name": "@hintloop/model-manager",
+  "version": "0.1.0",
+  "description": "Local GGUF weight manifest, hardware fit checker, and resumable SHA-256 downloader",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hintloop/core": "file:../core-ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
