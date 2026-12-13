@@ -1,4 +1,34 @@
 export {
+  AGENT_TOOLS,
+  MAX_STEPS,
+  REPEAT_CALL_LIMIT,
+  SYSTEM_PROMPT,
+  runAgentLoop,
+  type AgentLoopEvent,
+  type AgentRunResult,
+  type AgentRunStatus,
+  type RunAgentLoopOptions,
+} from "./agent.js";
+export {
+  AssumptionGate,
+  DECLARE_ASSUMPTIONS_SCHEMA,
+  MUTATING_TOOLS,
+  type AssumptionApprovalCallback,
+  type AssumptionApprovalDecision,
+  type AssumptionGateOptions,
+} from "./assumptions.js";
+export {
+  FailureMemory,
+  formatLessonsContext,
+  loadWorkspaceRules,
+  redactSecrets,
+} from "./memory.js";
+export {
+  buildRepoMap,
+  summarizeRepoFiles,
+  type BuildRepoMapOptions,
+} from "./repomap.js";
+export {
   CommandGate,
   MAX_OUTPUT_BYTES,
   classifyHarnessCommandPolicy,
