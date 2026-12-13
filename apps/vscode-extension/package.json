@@ -1,0 +1,95 @@
+{
+  "name": "hintloop-vscode",
+  "displayName": "HintLoop (HindSight)",
+  "description": "Local-first AI coding harness with pre-edit assumption gates, unified diff review, and local-only inline completions",
+  "version": "0.5.0",
+  "publisher": "sayantandutta-18",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Programming Languages"
+  ],
+  "type": "module",
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "hintloop",
+          "title": "HintLoop",
+          "icon": "$(sparkle)"
+        }
+      ]
+    },
+    "views": {
+      "hintloop": [
+        {
+          "type": "webview",
+          "id": "hintloop.chatView",
+          "name": "HintLoop Chat"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "hintloop.openChat",
+        "title": "HintLoop: Open Chat"
+      },
+      {
+        "command": "hintloop.routeSelection",
+        "title": "HintLoop: Route Selection"
+      },
+      {
+        "command": "hintloop.toggleLocalOnlyCompletions",
+        "title": "HintLoop: Toggle Local-Only Completions"
+      }
+    ],
+    "configuration": {
+      "title": "HintLoop",
+      "properties": {
+        "hintloop.defaultTier": {
+          "type": "string",
+          "enum": [
+            "local",
+            "mid",
+            "frontier"
+          ],
+          "default": "local",
+          "description": "Default model tier preference."
+        },
+        "hintloop.localOnlyCompletions": {
+          "type": "boolean",
+          "default": true,
+          "description": "Restrict inline ghost-text completions strictly to local models."
+        },
+        "hintloop.ollamaBaseUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:11434",
+          "description": "Local Ollama base URL for completions and local models."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "package": "vsce package --no-dependencies"
+  },
+  "dependencies": {
+    "@hintloop/core": "file:../../packages/core-ts",
+    "@hintloop/harness": "file:../../packages/harness-ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.2.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
