@@ -1,0 +1,24 @@
+{
+  "name": "@hintloop/android",
+  "version": "0.5.0",
+  "description": "Android Companion App for HintLoop (HindSight) powered by @hintloop/core and Capacitor",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "build:web": "tsc && node dist/build_web.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.0.0",
+    "@hintloop/core": "file:../../packages/core-ts"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.0.0",
+    "@capacitor/cli": "^6.0.0",
+    "@types/node": "^20.17.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
