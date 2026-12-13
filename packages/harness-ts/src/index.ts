@@ -37,6 +37,20 @@ export {
   type CommandResult,
 } from "./safety.js";
 export {
+  HOST_APP_SCHEMA,
+  PreviewServerManager,
+  STOP_SERVER_SCHEMA,
+  validatePreviewCommand,
+  type PreviewServerInfo,
+} from "./preview.js";
+export {
+  ASK_QUESTION_SCHEMA,
+  executeAskQuestion,
+  type AskQuestionCallback,
+  type AskQuestionRequest,
+  type AskQuestionResult,
+} from "./questions.js";
+export {
   FakeProvider,
   OpenAICompatibleProvider,
   ProviderError,
@@ -48,6 +62,15 @@ export {
   type ProviderResponse,
   type ToolCall,
 } from "./providers.js";
+export {
+  BUILTIN_SUBAGENTS,
+  DEFAULT_MAX_SUBAGENT_DEPTH,
+  DEFINE_SUBAGENT_SCHEMA,
+  INVOKE_SUBAGENT_SCHEMA,
+  SubagentRegistry,
+  scopeSubagentTools,
+  type SubagentProfile,
+} from "./subagents.js";
 export {
   MAX_READ_BYTES,
   MAX_READ_LINES,

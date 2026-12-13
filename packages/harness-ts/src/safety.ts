@@ -123,6 +123,19 @@ export class CommandGate {
     this.approvalCallback = approvalCallback;
   }
 
+  async requestApproval(args: string[]): Promise<boolean> {
+    if (!Array.isArray(args) || !args.every((item) => typeof item === "string")) {
+      throw new SecurityError("Command arguments must be passed as string[].");
+    }
+
+    const policy = classifyHarnessCommandPolicy(args);
+    if (policy.status === "invalid" || policy.status === "blocked") {
+      throw new SecurityError(policy.reason);
+    }
+
+    return this.approvalCallback !== null && (await this.approvalCallback(args));
+  }
+
   async runCommand(
     args: string[],
     cwd?: string,

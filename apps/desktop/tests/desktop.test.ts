@@ -189,4 +189,108 @@ describe("@hintloop/desktop", () => {
     expect(html).toContain("default-src 'none'");
     expect(html).not.toContain("innerHTML");
   });
+
+  it("surfaces subagent activity, interactive question prompts, and preview state updates", async () => {
+    const ws = makeTempDir();
+    fs.writeFileSync(path.join(ws, "index.ts"), "export const ok = true;\n", "utf-8");
+
+    const vault = new SecretVault(path.join(ws, "vault.json"), null);
+    const events: DesktopEvent[] = [];
+    const serverScript = [
+      "const http = require('node:http');",
+      "const s = http.createServer((_req, res) => res.end('preview-ok'));",
+      "s.listen(0, '127.0.0.1', () => {",
+      "  console.log('Listening on http://127.0.0.1:' + s.address().port);",
+      "});",
+    ].join(" ");
+
+    const bridge = new DesktopBridge({
+      workspaceRoot: ws,
+      catalogPath,
+      vault,
+      providerFactory: () =>
+        new FakeProvider([
+          {
+            content: "",
+            tool_calls: [
+              {
+                id: "q1",
+                name: "ask_question",
+                arguments: {
+                  question: "Run researcher and preview?",
+                  options: ["Yes", "No"],
+                },
+              },
+            ],
+          },
+          {
+            content: "",
+            tool_calls: [
+              {
+                id: "sub1",
+                name: "invoke_subagent",
+                arguments: { profile: "researcher", task: "Check index.ts" },
+              },
+            ],
+          },
+          {
+            content: "index.ts exports ok = true.",
+            tool_calls: [],
+          },
+          {
+            content: "",
+            tool_calls: [
+              {
+                id: "srv1",
+                name: "host_app",
+                arguments: { args: ["node", "-e", serverScript] },
+              },
+            ],
+          },
+          {
+            content: "Preview is live.",
+            tool_calls: [],
+          },
+        ]),
+      onEvent: (evt) => {
+        events.push(evt);
+        if (evt.type === "pending_approval") {
+          bridge.submitApproval(evt.approvalId, {
+            approved: true,
+            answer: evt.kind === "question" ? "Yes" : undefined,
+          });
+        }
+      },
+    });
+
+    const result = await bridge.runTask("Check and preview");
+    expect(result.status).toBe("completed");
+    expect(
+      events.some(
+        (e) =>
+          e.type === "subagent_activity" &&
+          e.profile === "researcher" &&
+          e.status === "running"
+      )
+    ).toBe(true);
+    expect(
+      events.some(
+        (e) =>
+          e.type === "subagent_activity" &&
+          e.profile === "researcher" &&
+          e.status === "completed"
+      )
+    ).toBe(true);
+
+    const previewEvent = events.find(
+      (e) => e.type === "preview_state" && e.activeUrl !== null
+    );
+    expect(previewEvent?.type === "preview_state" && previewEvent.activeUrl).toMatch(
+      /^http:\/\/127\.0\.0\.1:\d+$/
+    );
+    expect(bridge.getPreviewServers()).toHaveLength(1);
+
+    await bridge.stopPreviewServers();
+    expect(bridge.getPreviewServers()).toHaveLength(0);
+  });
 });

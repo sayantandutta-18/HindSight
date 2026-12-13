@@ -92,7 +92,12 @@ export async function startDesktopApp(workspaceRoot = process.cwd()): Promise<vo
   electronMod.ipcMain.handle("hintloop:submitApproval", (_e, id, dec) =>
     bridge.submitApproval(
       String(id),
-      dec as { approved: boolean; corrections?: string[] }
+      dec as { approved: boolean; corrections?: string[]; answer?: string }
+    )
+  );
+  electronMod.ipcMain.handle("hintloop:stopPreview", (_e, serverId) =>
+    bridge.stopPreviewServers(
+      serverId !== undefined ? String(serverId) : undefined
     )
   );
   electronMod.ipcMain.handle("hintloop:exportTranscript", () =>

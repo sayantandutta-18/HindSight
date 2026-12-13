@@ -9,14 +9,17 @@ import {
 import {
   AssumptionGate,
   CommandGate,
+  PreviewServerManager,
   ProviderRegistry,
   WorkspaceTools,
   runAgentLoop,
   type AgentLoopEvent,
   type AgentRunResult,
+  type AskQuestionRequest,
   type AssumptionApprovalDecision,
   type ChatMessage,
   type ChatProvider,
+  type PreviewServerInfo,
   type ProviderResponse,
 } from "@hintloop/harness";
 import {
@@ -36,8 +39,21 @@ export type DesktopEvent =
   | {
       type: "pending_approval";
       approvalId: string;
-      kind: "assumption" | "diff" | "command";
+      kind: "assumption" | "diff" | "command" | "question";
       payload: Record<string, unknown>;
+    }
+  | {
+      type: "subagent_activity";
+      profile: string;
+      status: "running" | "completed" | "aborted" | "max_steps" | "loop_detected";
+      task?: string;
+      summary?: string;
+      depth?: number;
+    }
+  | {
+      type: "preview_state";
+      servers: PreviewServerInfo[];
+      activeUrl: string | null;
     }
   | { type: "agent_event"; event: AgentLoopEvent }
   | { type: "session_summary"; summary: SessionSummary }
@@ -51,6 +67,7 @@ export interface DesktopStatus {
   freeRamGb: number;
   storedSecretKeys: string[];
   sessionSummary: SessionSummary;
+  previewServers: PreviewServerInfo[];
   models: Array<{
     id: string;
     tier: string;
@@ -78,9 +95,10 @@ export class DesktopBridge {
   readonly session: SessionTracker;
   private readonly providerFactory?: (decision: RoutingDecision) => ChatProvider;
   private readonly onEvent: (event: DesktopEvent) => void;
+  private readonly previewManager: PreviewServerManager;
   private readonly pending = new Map<
     string,
-    (decision: { approved: boolean; corrections?: string[] }) => void
+    (decision: { approved: boolean; corrections?: string[]; answer?: string }) => void
   >();
 
   constructor(options: DesktopBridgeOptions) {
@@ -91,6 +109,17 @@ export class DesktopBridge {
     this.session = options.session ?? new SessionTracker();
     this.providerFactory = options.providerFactory;
     this.onEvent = options.onEvent ?? (() => {});
+    const sharedCommandGate = new CommandGate(
+      this.workspaceRoot,
+      async (args: string[]) => {
+        const res = await this.requestApproval("command", { args });
+        return res.approved;
+      }
+    );
+    this.previewManager = new PreviewServerManager(
+      this.workspaceRoot,
+      sharedCommandGate
+    );
   }
 
   private buildEnv(): Record<string, string | undefined> {
@@ -116,6 +145,7 @@ export class DesktopBridge {
       freeRamGb: Number(freeRamGb.toFixed(2)),
       storedSecretKeys: this.vault.listSecretKeys(),
       sessionSummary: this.session.getSummary(),
+      previewServers: this.previewManager.listServers(),
       models: registry.listModels().map((m) => ({
         id: m.id,
         tier: m.tier,
@@ -170,9 +200,9 @@ export class DesktopBridge {
   }
 
   private requestApproval(
-    kind: "assumption" | "diff" | "command",
+    kind: "assumption" | "diff" | "command" | "question",
     payload: Record<string, unknown>
-  ): Promise<{ approved: boolean; corrections?: string[] }> {
+  ): Promise<{ approved: boolean; corrections?: string[]; answer?: string }> {
     const approvalId = crypto.randomBytes(4).toString("hex");
     return new Promise((resolve) => {
       this.pending.set(approvalId, resolve);
@@ -182,7 +212,7 @@ export class DesktopBridge {
 
   submitApproval(
     approvalId: string,
-    decision: { approved: boolean; corrections?: string[] }
+    decision: { approved: boolean; corrections?: string[]; answer?: string }
   ): boolean {
     const resolver = this.pending.get(approvalId);
     if (!resolver) {
@@ -191,6 +221,21 @@ export class DesktopBridge {
     this.pending.delete(approvalId);
     resolver(decision);
     return true;
+  }
+
+  getPreviewServers(): PreviewServerInfo[] {
+    return this.previewManager.listServers();
+  }
+
+  async stopPreviewServers(serverId?: string): Promise<string[]> {
+    const stopped = await this.previewManager.stopServer(serverId);
+    const remaining = this.previewManager.listServers();
+    this.onEvent({
+      type: "preview_state",
+      servers: remaining,
+      activeUrl: remaining[0]?.url ?? null,
+    });
+    return stopped;
   }
 
   async runTask(
@@ -282,8 +327,49 @@ export class DesktopBridge {
       tools,
       commandGate,
       assumptionGate,
+      previewManager: this.previewManager,
+      stopPreviewOnExit: false,
+      askQuestionCallback: async (req: AskQuestionRequest) => {
+        const res = await this.requestApproval("question", {
+          question: req.question,
+          options: req.options,
+          allowCustomInput: req.allowCustomInput,
+        });
+        if (!res.approved) {
+          return req.options[0];
+        }
+        return res.answer ?? res.corrections?.[0] ?? req.options[0];
+      },
       routingDecision: preview.decision,
-      onEvent: (event) => this.onEvent({ type: "agent_event", event }),
+      onEvent: (event) => {
+        this.onEvent({ type: "agent_event", event });
+        if (event.type === "subagent_start") {
+          this.onEvent({
+            type: "subagent_activity",
+            profile: event.profile,
+            status: "running",
+            task: event.task,
+            depth: event.depth,
+          });
+        } else if (event.type === "subagent_end") {
+          this.onEvent({
+            type: "subagent_activity",
+            profile: event.profile,
+            status: event.status,
+            summary: event.summary,
+          });
+        } else if (
+          event.type === "preview_started" ||
+          event.type === "preview_stopped"
+        ) {
+          const servers = this.previewManager.listServers();
+          this.onEvent({
+            type: "preview_state",
+            servers,
+            activeUrl: servers[0]?.url ?? null,
+          });
+        }
+      },
     });
 
     this.onEvent({ type: "completed", result });

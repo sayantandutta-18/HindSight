@@ -24,8 +24,26 @@ import {
   type ProviderRegistry,
   type ToolCall,
 } from "./providers.js";
+import {
+  HOST_APP_SCHEMA,
+  PreviewServerManager,
+  STOP_SERVER_SCHEMA,
+  type PreviewServerInfo,
+} from "./preview.js";
+import {
+  ASK_QUESTION_SCHEMA,
+  executeAskQuestion,
+  type AskQuestionCallback,
+} from "./questions.js";
 import { buildRepoMap } from "./repomap.js";
 import { CommandGate } from "./safety.js";
+import {
+  DEFAULT_MAX_SUBAGENT_DEPTH,
+  DEFINE_SUBAGENT_SCHEMA,
+  INVOKE_SUBAGENT_SCHEMA,
+  SubagentRegistry,
+  scopeSubagentTools,
+} from "./subagents.js";
 import {
   SecurityError,
   ToolExecutionError,
@@ -135,6 +153,11 @@ export const AGENT_TOOLS: Array<Record<string, unknown>> = [
       },
     },
   },
+  ASK_QUESTION_SCHEMA,
+  INVOKE_SUBAGENT_SCHEMA,
+  DEFINE_SUBAGENT_SCHEMA,
+  HOST_APP_SCHEMA,
+  STOP_SERVER_SCHEMA,
 ];
 
 export type AgentRunStatus =
@@ -148,6 +171,10 @@ export type AgentLoopEvent =
   | { type: "step"; step: number }
   | { type: "tool_call"; step: number; name: string; arguments: Record<string, unknown> }
   | { type: "tool_result"; step: number; name: string; output: string; error: string | null }
+  | { type: "subagent_start"; profile: string; task: string; depth: number }
+  | { type: "subagent_end"; profile: string; status: AgentRunStatus; summary: string }
+  | { type: "preview_started"; server: PreviewServerInfo }
+  | { type: "preview_stopped"; serverIds: string[] }
   | { type: "warning"; message: string }
   | { type: "completed"; status: AgentRunStatus; finalResponse: string }
   | { type: "error"; message: string };
@@ -173,6 +200,14 @@ export interface RunAgentLoopOptions {
   commandGate?: CommandGate;
   assumptionGate?: AssumptionGate;
   memory?: FailureMemory;
+  subagentRegistry?: SubagentRegistry;
+  askQuestionCallback?: AskQuestionCallback | null;
+  previewManager?: PreviewServerManager;
+  allowedTools?: string[];
+  depth?: number;
+  maxDepth?: number;
+  systemPromptOverride?: string;
+  stopPreviewOnExit?: boolean;
   maxSteps?: number;
   maxMapChars?: number;
   routingDecision?: RoutingDecision;
@@ -230,6 +265,27 @@ export async function runAgentLoop(
   const commandGate = options.commandGate ?? new CommandGate(workspaceRoot);
   const assumptionGate = options.assumptionGate ?? new AssumptionGate();
   const memory = options.memory ?? new FailureMemory(workspaceRoot);
+  const subagentRegistry =
+    options.subagentRegistry ?? new SubagentRegistry(workspaceRoot);
+  const previewManager =
+    options.previewManager ?? new PreviewServerManager(workspaceRoot, commandGate);
+  const stopPreviewOnExit =
+    options.stopPreviewOnExit ?? options.previewManager === undefined;
+  const depth = options.depth ?? 0;
+  const maxDepth = options.maxDepth ?? DEFAULT_MAX_SUBAGENT_DEPTH;
+  const allToolNames = AGENT_TOOLS.map(
+    (schema) => (schema.function as { name: string }).name
+  );
+  const defaultAllowed =
+    depth >= maxDepth
+      ? allToolNames.filter(
+          (n) => n !== "invoke_subagent" && n !== "define_subagent"
+        )
+      : allToolNames;
+  const allowedToolSet = new Set(options.allowedTools ?? defaultAllowed);
+  const activeTools = AGENT_TOOLS.filter((schema) =>
+    allowedToolSet.has((schema.function as { name: string }).name)
+  );
   const maxSteps = options.maxSteps ?? MAX_STEPS;
   const maxMapChars = options.maxMapChars ?? 6000;
   const emit = options.onEvent ?? (() => {});
@@ -242,10 +298,11 @@ export async function runAgentLoop(
   const provider = resolveProvider(options, routing);
   const runId = crypto.randomBytes(4).toString("hex");
 
+  const baseSystem = options.systemPromptOverride ?? SYSTEM_PROMPT;
   const workspaceRules = loadWorkspaceRules(workspaceRoot);
   const systemContent = workspaceRules
-    ? `${SYSTEM_PROMPT}\n\n[WORKSPACE RULES - HINTLOOP.md]\n${workspaceRules}\n[END WORKSPACE RULES]`
-    : SYSTEM_PROMPT;
+    ? `${baseSystem}\n\n[WORKSPACE RULES - HINTLOOP.md]\n${workspaceRules}\n[END WORKSPACE RULES]`
+    : baseSystem;
 
   const lessons = memory.retrieveLessons(options.task, options.files);
   const priorityFiles = [
@@ -278,11 +335,29 @@ export async function runAgentLoop(
   let finalResponse = `Stopped: reached maximum of ${maxSteps} steps.`;
   let taintedByInjection = false;
 
+  const canonicalToolName = (rawName: string): string => {
+    const aliases: Record<string, string> = {
+      listFiles: "list_files",
+      readFile: "read_file",
+      searchText: "search_text",
+      editFile: "edit_file",
+      createFile: "create_file",
+      runCommand: "run_command",
+    };
+    return aliases[rawName] ?? rawName;
+  };
+
   const executeTool = async (
     call: ToolCall
   ): Promise<{ output: string; error: string | null; shouldAbort: boolean }> => {
     const name = call.name;
+    const canonicalName = canonicalToolName(name);
     const args = call.arguments;
+
+    if (!allowedToolSet.has(canonicalName)) {
+      const msg = `Refused '${name}': tool '${canonicalName}' is not permitted in this agent scope.`;
+      return { output: msg, error: msg, shouldAbort: false };
+    }
 
     if (!assumptionGate.canExecuteTool(name)) {
       const msg = assumptionGate.refusalMessage(name);
@@ -399,6 +474,143 @@ export async function runAgentLoop(
         return { output: JSON.stringify(res), error: null, shouldAbort: false };
       }
 
+      if (name === "ask_question") {
+        const res = await executeAskQuestion(
+          args,
+          options.askQuestionCallback ?? null
+        );
+        return { output: JSON.stringify(res), error: null, shouldAbort: false };
+      }
+
+      if (name === "define_subagent") {
+        if (depth >= maxDepth) {
+          const err = `Subagent recursion limit reached: cannot define subagents at depth ${depth}.`;
+          return { output: err, error: err, shouldAbort: false };
+        }
+        const subName = String(args.name ?? "").trim();
+        const description = String(args.description ?? "").trim();
+        const systemPrompt = String(args.system_prompt ?? "").trim();
+        const rawAllowed = Array.isArray(args.allowed_tools)
+          ? args.allowed_tools.map((x) => String(x))
+          : ["list_files", "read_file", "search_text"];
+        const boundedTools = scopeSubagentTools(
+          rawAllowed,
+          allowedToolSet,
+          depth,
+          maxDepth
+        );
+        const registered = subagentRegistry.register({
+          name: subName,
+          description: description || `Custom subagent '${subName}'.`,
+          allowedTools: boundedTools,
+          systemPrompt: systemPrompt || `You are subagent '${subName}'.`,
+          maxSteps: 8,
+        });
+        return { output: JSON.stringify(registered), error: null, shouldAbort: false };
+      }
+
+      if (name === "invoke_subagent") {
+        if (depth >= maxDepth) {
+          const err = `Subagent recursion limit reached (maxDepth=${maxDepth}). Nested subagent invocation is not allowed.`;
+          return { output: err, error: err, shouldAbort: false };
+        }
+        const profileName = String(args.profile ?? "").trim();
+        const subTask = String(args.task ?? "").trim();
+        if (!profileName || !subTask) {
+          const err =
+            "Invalid arguments for invoke_subagent: 'profile' and 'task' are required.";
+          return { output: err, error: err, shouldAbort: false };
+        }
+        const profile = subagentRegistry.get(profileName);
+        if (!profile) {
+          const err = `Unknown subagent profile '${profileName}'.`;
+          return { output: err, error: err, shouldAbort: false };
+        }
+        const childTools = scopeSubagentTools(
+          profile.allowedTools,
+          allowedToolSet,
+          depth,
+          maxDepth
+        );
+        emit({
+          type: "subagent_start",
+          profile: profile.name,
+          task: subTask,
+          depth: depth + 1,
+        });
+        const childResult = await runAgentLoop({
+          workspaceRoot,
+          task: subTask,
+          files: Array.isArray(args.files)
+            ? args.files.map((x) => String(x))
+            : undefined,
+          provider,
+          registry: options.registry,
+          modelId: options.modelId,
+          tools,
+          commandGate,
+          assumptionGate,
+          memory,
+          subagentRegistry,
+          askQuestionCallback: options.askQuestionCallback,
+          previewManager,
+          stopPreviewOnExit: false,
+          allowedTools: childTools,
+          depth: depth + 1,
+          maxDepth,
+          maxSteps: profile.maxSteps ?? 8,
+          systemPromptOverride: profile.systemPrompt,
+          onEvent: emit,
+        });
+        emit({
+          type: "subagent_end",
+          profile: profile.name,
+          status: childResult.status,
+          summary: childResult.final_response,
+        });
+        return {
+          output: JSON.stringify({
+            profile: profile.name,
+            status: childResult.status,
+            final_response: childResult.final_response,
+          }),
+          error: null,
+          shouldAbort: false,
+        };
+      }
+
+      if (name === "host_app") {
+        const rawArgs = args.args;
+        if (!Array.isArray(rawArgs) || !rawArgs.every((x) => typeof x === "string")) {
+          const err =
+            "Invalid arguments for host_app: 'args' must be an array of strings.";
+          return { output: err, error: err, shouldAbort: false };
+        }
+        const port = args.port !== undefined ? Number(args.port) : undefined;
+        const startupTimeoutMs =
+          args.startup_timeout_ms !== undefined
+            ? Number(args.startup_timeout_ms)
+            : 5000;
+        const server = await previewManager.startServer(rawArgs, {
+          port,
+          startupTimeoutMs,
+        });
+        emit({ type: "preview_started", server });
+        return { output: JSON.stringify(server), error: null, shouldAbort: false };
+      }
+
+      if (name === "stop_server") {
+        const serverId =
+          args.server_id !== undefined ? String(args.server_id) : undefined;
+        const stoppedIds = await previewManager.stopServer(serverId);
+        emit({ type: "preview_stopped", serverIds: stoppedIds });
+        return {
+          output: JSON.stringify({ stopped: stoppedIds }),
+          error: null,
+          shouldAbort: false,
+        };
+      }
+
       const err = `Unknown tool '${name}'. Use only declared HintLoop tools.`;
       return { output: err, error: err, shouldAbort: false };
     } catch (err) {
@@ -415,12 +627,13 @@ export async function runAgentLoop(
     }
   };
 
-  for (let stepIdx = 1; stepIdx <= maxSteps; stepIdx++) {
-    emit({ type: "step", step: stepIdx });
+  try {
+    for (let stepIdx = 1; stepIdx <= maxSteps; stepIdx++) {
+      emit({ type: "step", step: stepIdx });
 
-    let reply;
-    try {
-      reply = await provider.chat(messages, AGENT_TOOLS);
+      let reply;
+      try {
+        reply = await provider.chat(messages, activeTools);
     } catch (err) {
       const errText = `Provider response error: ${err instanceof Error ? err.message : String(err)}`;
       steps.push({
@@ -521,8 +734,13 @@ export async function runAgentLoop(
       }
     }
 
-    if (loopHit || aborted) {
-      break;
+      if (loopHit || aborted) {
+        break;
+      }
+    }
+  } finally {
+    if (stopPreviewOnExit) {
+      await previewManager.stopAll();
     }
   }
 

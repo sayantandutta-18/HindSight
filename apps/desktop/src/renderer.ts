@@ -17,7 +17,7 @@ export function buildDesktopHtml(nonce: string, workspaceName = "Workspace"): st
   <meta charset="utf-8" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${safeNonce}';"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${safeNonce}'; frame-src http://127.0.0.1:* http://localhost:*;"
   />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>HindSight Desktop</title>
@@ -57,12 +57,29 @@ export function buildDesktopHtml(nonce: string, workspaceName = "Workspace"): st
   <div id="approvalCard" class="card hidden">
     <strong id="approvalTitle">Approval Required</strong>
     <pre id="approvalPayload"></pre>
-    <input id="correctionInput" class="hidden" type="text" placeholder="Semicolon-separated corrections..." />
+    <div id="questionOptions" class="row hidden"></div>
+    <input id="correctionInput" class="hidden" type="text" placeholder="Semicolon-separated corrections or custom answer..." />
     <div class="row">
       <button id="approveBtn" type="button">Approve</button>
       <button id="correctBtn" class="secondary hidden" type="button">Correct</button>
       <button id="rejectBtn" class="secondary" type="button">Reject</button>
     </div>
+  </div>
+
+  <div id="previewCard" class="card hidden">
+    <div class="row" style="justify-content:space-between;">
+      <div>
+        <strong>Live App Preview</strong>
+        <span id="previewUrlBadge" class="badge"></span>
+      </div>
+      <button id="stopPreviewBtn" class="secondary" type="button" style="margin:0;">Stop Server</button>
+    </div>
+    <iframe id="previewFrame" title="Live App Preview" style="width:100%;height:300px;border:1px solid #334155;border-radius:6px;margin-top:8px;background:#fff;"></iframe>
+  </div>
+
+  <div id="subagentCard" class="card hidden">
+    <strong>Subagent Activity</strong>
+    <div id="subagentList" style="margin-top:8px;"></div>
   </div>
 
   <div class="card">
@@ -137,9 +154,14 @@ export function buildDesktopHtml(nonce: string, workspaceName = "Workspace"): st
       if (!pendingId || !api) return;
       const raw = document.getElementById("correctionInput").value;
       const corrections = raw.split(";").map((s) => s.trim()).filter(Boolean);
-      await api.invoke("hintloop:submitApproval", pendingId, { approved: true, corrections });
+      await api.invoke("hintloop:submitApproval", pendingId, { approved: true, corrections, answer: raw.trim() });
       document.getElementById("approvalCard").classList.add("hidden");
       pendingId = null;
+    });
+
+    document.getElementById("stopPreviewBtn").addEventListener("click", async () => {
+      if (!api) return;
+      await api.invoke("hintloop:stopPreview");
     });
 
     document.getElementById("rejectBtn").addEventListener("click", async () => {
@@ -156,9 +178,47 @@ export function buildDesktopHtml(nonce: string, workspaceName = "Workspace"): st
           document.getElementById("approvalCard").classList.remove("hidden");
           document.getElementById("approvalTitle").textContent = "Approval: " + evt.kind;
           document.getElementById("approvalPayload").textContent = JSON.stringify(evt.payload, null, 2);
-          const showCorrect = evt.kind === "assumption";
+          const showCorrect = evt.kind === "assumption" || (evt.kind === "question" && evt.payload.allowCustomInput !== false);
           document.getElementById("correctionInput").classList.toggle("hidden", !showCorrect);
           document.getElementById("correctBtn").classList.toggle("hidden", !showCorrect);
+          const qContainer = document.getElementById("questionOptions");
+          qContainer.replaceChildren();
+          if (evt.kind === "question" && Array.isArray(evt.payload.options)) {
+            qContainer.classList.remove("hidden");
+            for (const opt of evt.payload.options) {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.textContent = String(opt);
+              btn.addEventListener("click", async () => {
+                if (!pendingId || !api) return;
+                await api.invoke("hintloop:submitApproval", pendingId, { approved: true, answer: String(opt) });
+                document.getElementById("approvalCard").classList.add("hidden");
+                pendingId = null;
+              });
+              qContainer.appendChild(btn);
+            }
+          } else {
+            qContainer.classList.add("hidden");
+          }
+        } else if (evt.type === "subagent_activity") {
+          document.getElementById("subagentCard").classList.remove("hidden");
+          const list = document.getElementById("subagentList");
+          const row = document.createElement("div");
+          row.className = "badge";
+          row.style.margin = "4px";
+          row.textContent = evt.profile + " [" + evt.status + "]" + (evt.task ? ": " + evt.task : "");
+          list.appendChild(row);
+        } else if (evt.type === "preview_state") {
+          const card = document.getElementById("previewCard");
+          if (evt.activeUrl) {
+            card.classList.remove("hidden");
+            document.getElementById("previewUrlBadge").textContent = evt.activeUrl;
+            document.getElementById("previewFrame").src = evt.activeUrl;
+          } else {
+            card.classList.add("hidden");
+            document.getElementById("previewUrlBadge").textContent = "";
+            document.getElementById("previewFrame").src = "about:blank";
+          }
         } else if (evt.type === "session_summary") {
           document.getElementById("savingsMeter").textContent =
             "Spend: \$" + evt.summary.actualSpendUsd.toFixed(4) +
