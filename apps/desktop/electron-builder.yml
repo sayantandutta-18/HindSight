@@ -1,0 +1,46 @@
+appId: dev.hintloop.desktop
+productName: HindSight
+copyright: Copyright © 2026 Sayantan Dutta
+
+directories:
+  output: release
+
+files:
+  - dist/**/*
+  - package.json
+
+extraResources:
+  - from: ../../shared/catalog.json
+    to: shared/catalog.json
+  - from: ../../shared/routing_fixtures.json
+    to: shared/routing_fixtures.json
+
+win:
+  target:
+    - nsis
+    - portable
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: HindSight.Setup.${version}.exe
+
+portable:
+  artifactName: HindSight.${version}.exe
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - arm64
+  artifactName: HindSight-${version}-arm64.dmg
+
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  artifactName: HindSight-${version}-${arch}.${ext}

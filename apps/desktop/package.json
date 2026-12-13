@@ -1,0 +1,22 @@
+{
+  "name": "@hintloop/desktop",
+  "version": "0.5.0",
+  "description": "Cross-platform Electron desktop app for HintLoop (HindSight)",
+  "type": "module",
+  "main": "dist/main.js",
+  "types": "dist/bridge.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hintloop/core": "file:../../packages/core-ts",
+    "@hintloop/harness": "file:../../packages/harness-ts",
+    "@hintloop/model-manager": "file:../../packages/model-manager"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
