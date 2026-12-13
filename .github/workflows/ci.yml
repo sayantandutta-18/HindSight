@@ -37,51 +37,36 @@ jobs:
       - name: Run Python unit tests
         run: pytest -v engine-py
 
-      - name: Install TypeScript core dependencies
-        run: npm ci --prefix packages/core-ts
-
-      - name: Run TypeScript Vitest suite
-        run: npm test --prefix packages/core-ts
-
-      - name: Build TypeScript core
-        run: npm run build --prefix packages/core-ts
-
-      - name: Secret-leak and repository hygiene check
-        shell: python {0}
+      - name: Install, build, and test TypeScript packages
         run: |
-          import re
-          import subprocess
-          import sys
-          from pathlib import Path
+          npm ci --prefix packages/core-ts
+          npm run build --prefix packages/core-ts
+          npm test --prefix packages/core-ts
 
-          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
-          forbidden_paths = [
-              p for p in tracked
-              if p == ".env"
-              or p.startswith(".env.")
-              or p == "hintloop.toml"
-              or p.startswith(".hintloop/")
-              or p.startswith(".venv/")
-              or "node_modules/" in p
-          ]
-          if forbidden_paths:
-              print("Forbidden tracked files:", forbidden_paths)
-              sys.exit(1)
+          npm ci --prefix packages/harness-ts
+          npm run build --prefix packages/harness-ts
+          npm test --prefix packages/harness-ts
 
-          secret_re = re.compile(r"(sk-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9_-]{16,})")
-          hits = []
-          for rel in tracked:
-              if "/tests/" in rel or rel.startswith("tests/"):
-                  continue
-              p = Path(rel)
-              if not p.is_file():
-                  continue
-              text = p.read_text(encoding="utf-8", errors="ignore")
-              if secret_re.search(text):
-                  hits.append(rel)
+          npm ci --prefix packages/model-manager
+          npm run build --prefix packages/model-manager
+          npm test --prefix packages/model-manager
 
-          if hits:
-              print("Potential secret pattern found in tracked files:", hits)
-              sys.exit(1)
+          npm ci --prefix packages/cli-ts
+          npm run build --prefix packages/cli-ts
+          npm test --prefix packages/cli-ts
 
-          print(f"Hygiene check passed across {len(tracked)} tracked files.")
+          npm ci --prefix apps/vscode-extension
+          npm run build --prefix apps/vscode-extension
+          npm test --prefix apps/vscode-extension
+
+          npm ci --prefix apps/desktop
+          npm run build --prefix apps/desktop
+          npm test --prefix apps/desktop
+
+          npm ci --prefix apps/android
+          npm run build --prefix apps/android
+          npm run build:web --prefix apps/android
+          npm test --prefix apps/android
+
+      - name: Run anti-drift repository verification
+        run: node tools/verify-repo.mjs

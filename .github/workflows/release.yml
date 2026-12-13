@@ -1,0 +1,112 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bundles:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install and build TypeScript packages
+        run: |
+          npm ci --prefix packages/core-ts && npm run build --prefix packages/core-ts
+          npm ci --prefix packages/harness-ts && npm run build --prefix packages/harness-ts
+          npm ci --prefix packages/model-manager && npm run build --prefix packages/model-manager
+          npm ci --prefix packages/cli-ts && npm run build --prefix packages/cli-ts
+          npm ci --prefix apps/vscode-extension && npm run build --prefix apps/vscode-extension
+          npm ci --prefix apps/android && npm run build:web --prefix apps/android
+
+      - name: Package VS Code extension (.vsix)
+        run: npx --prefix apps/vscode-extension vsce package --no-dependencies
+
+      - name: Stage CLI, VS Code, and Android web release artifacts
+        run: |
+          mkdir -p release-artifacts
+          cp apps/vscode-extension/*.vsix release-artifacts/
+          tar -czf release-artifacts/hintloop-cli-ts.tar.gz -C packages/cli-ts dist package.json
+          tar -czf release-artifacts/hintloop-android-web.tar.gz -C apps/android/dist/web .
+
+      - name: Upload bundle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundles
+          path: release-artifacts/*
+
+  desktop:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            builder_args: --win nsis portable
+          - os: macos-latest
+            builder_args: --mac dmg --arm64
+          - os: ubuntu-latest
+            builder_args: --linux AppImage deb
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install and build desktop dependencies
+        run: |
+          npm ci --prefix packages/core-ts && npm run build --prefix packages/core-ts
+          npm ci --prefix packages/harness-ts && npm run build --prefix packages/harness-ts
+          npm ci --prefix packages/model-manager && npm run build --prefix packages/model-manager
+          npm ci --prefix apps/desktop && npm run build --prefix apps/desktop
+
+      - name: Package Desktop app
+        run: npx --prefix apps/desktop --yes electron-builder@25.1.8 --config apps/desktop/electron-builder.yml ${{ matrix.builder_args }} --publish never
+
+      - name: Upload desktop installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+          if-no-files-found: warn
+
+  checksums:
+    needs: [bundles, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-artifacts
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          mkdir -p final-release
+          find all-artifacts -type f -exec cp {} final-release/ \;
+          cd final-release && sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload final release checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-release-checksums
+          path: final-release/SHA256SUMS.txt
