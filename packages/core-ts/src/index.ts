@@ -15,6 +15,7 @@ export interface ModelSpec {
 
 export {
   classifyTask,
+  selectModelForTier,
   type RoutingDecision,
   type RoutingInput,
   type RoutingSignal,

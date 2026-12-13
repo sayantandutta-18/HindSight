@@ -1,4 +1,4 @@
-import type { ModelTier } from "./index.js";
+import { checkRamFit, type ModelSpec, type ModelTier } from "./index.js";
 
 export interface RoutingSignal {
   name: string;
@@ -204,4 +204,37 @@ export function classifyTask(input: RoutingInput): RoutingDecision {
     signals,
     reason,
   };
+}
+
+const TIER_FALLBACK_ORDER: Record<ModelTier, readonly ModelTier[]> = {
+  local: ["local", "mid", "frontier"],
+  mid: ["mid", "frontier", "local"],
+  frontier: ["frontier", "mid", "local"],
+};
+
+export function selectModelForTier(
+  tier: ModelTier,
+  catalog: ModelSpec[],
+  availableRamGb: number,
+  readyModelIds: Set<string>,
+  requiresTools = true
+): ModelSpec | null {
+  for (const candidateTier of TIER_FALLBACK_ORDER[tier]) {
+    for (const model of catalog) {
+      if (model.tier !== candidateTier) {
+        continue;
+      }
+      if (!readyModelIds.has(model.id)) {
+        continue;
+      }
+      if (!checkRamFit(availableRamGb, model.ram_gb)) {
+        continue;
+      }
+      if (requiresTools && !model.supports_tools) {
+        continue;
+      }
+      return model;
+    }
+  }
+  return null;
 }

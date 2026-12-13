@@ -1,0 +1,24 @@
+{
+  "name": "@hintloop/cli",
+  "version": "0.1.0",
+  "description": "Standalone Node.js/TypeScript CLI for HintLoop",
+  "type": "module",
+  "main": "dist/cli.js",
+  "types": "dist/cli.d.ts",
+  "bin": {
+    "hintloop-ts": "./dist/bin.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@hintloop/core": "file:../core-ts",
+    "@hintloop/harness": "file:../harness-ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
