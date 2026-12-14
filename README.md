@@ -1,4 +1,4 @@
-```markdown
+
 <div align="center">
 
 # 🧠 HindSight (`HintLoop`) `v0.5.0`
