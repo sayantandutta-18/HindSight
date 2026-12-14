@@ -1,4 +1,4 @@
-
+```markdown
 <div align="center">
 
 # 🧠 HindSight (`HintLoop`) `v0.5.0`
@@ -214,16 +214,20 @@ Contributions are welcome! See [`CONTRIBUTING.md`](CONTRIBUTING.md) for guidelin
 
 ---
 
-Built by **[Sayantan Dutta](https://github.com/sayantandutta-18)** • Powered by local & free-tier LLMs
+### 💻 Built by **[Sayantan Dutta](https://github.com/sayantandutta-18)** 🚀
 
-### Quick Commit & Push (PowerShell)
+**Full-Stack & AI/ML Engineer** 🤖⚡
 
-Once you replace `README.md` with the updated version above:
+*Powered by local & free-tier LLMs • Crafted with Python, TypeScript, Electron & Capacitor*
+
+### Commit & Push in PowerShell
+
+After saving the updated `README.md`:
 
 ```powershell
 node tools/verify-repo.mjs
 git add README.md
-git commit -m "docs: update README for v0.5.0 multi-platform release"
+git commit -m "docs: add author bio and polish README formatting"
 git push origin main
 
 ```
